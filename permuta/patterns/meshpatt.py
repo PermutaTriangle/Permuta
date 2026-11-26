@@ -148,7 +148,7 @@ class MeshPatt(Patt):
         the permutation induced by the indices and a region is shaded if and only
         if the corresponding region of self is fully shaded.
 
-        Exampes:
+        Examples:
             >>> shading = frozenset({(3, 2), (1, 3), (4, 2), (0, 3), (1, 2),
             ... (4, 3)})
             >>> MeshPatt(Perm((3, 2, 1, 0)),
@@ -194,7 +194,7 @@ class MeshPatt(Patt):
         """Rotate the mesh pattern. The parameter determines how often it is rotated.
         A negative value rotates it to the left.
 
-        Exampes:
+        Examples:
         >>> MeshPatt(Perm((0, 2, 1)), [(2, 3), (3, 0), (3, 3)]).rotate(-3)
         MeshPatt(Perm((2, 0, 1)), [(0, 0), (3, 0), (3, 1)])
         >>> MeshPatt(Perm((0, 2, 1)), [(2, 3), (3, 0), (3, 3)]).rotate(-2)
@@ -223,7 +223,7 @@ class MeshPatt(Patt):
     def all_syms(self) -> Tuple["MeshPatt", ...]:
         """Return the set of all symmetries of the mesh pattern.
 
-        Exampes:
+        Examples:
         >>> p = MeshPatt(Perm((0, 1)), [(0, 1), (1, 1)])
         >>> print("\\n".join(repr(s) for s in sorted(p.all_syms())))
         MeshPatt(Perm((0, 1)), [(0, 1), (1, 1)])
@@ -244,7 +244,7 @@ class MeshPatt(Patt):
     def shade(self, *positions: Tuple[int, int]) -> "MeshPatt":
         """Returns the mesh pattern with the added shadings given by positions.
 
-        Exampes:
+        Examples:
         >>> MeshPatt(Perm((0, 1)), [(0, 1)]).shade((1, 1))
         MeshPatt(Perm((0, 1)), [(0, 1), (1, 1)])
         >>> MeshPatt(Perm((0, 1)), [(0, 1)]).shade((1, 1), (1, 0))
@@ -256,7 +256,7 @@ class MeshPatt(Patt):
         """Returns a mesh pattern with a point added in the box at position
         pos. If shade_dir is specified adds shading in that direction.
 
-        Exampes:
+        Examples:
         >>> MeshPatt().add_point((0, 0))
         MeshPatt(Perm((0,)), [])
         >>> p = MeshPatt(Perm((0, 1, 2)), [(1, 0), (2, 1), (3, 2)])

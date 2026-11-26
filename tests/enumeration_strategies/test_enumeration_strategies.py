@@ -60,14 +60,23 @@ def test_RdCd():
     assert RdCdCoreStrategy([rd, cd, Perm((0, 4, 1, 2, 3))]).applies()
 
 
+def test_find_strategies_still_takes_long_runnning():
+    # the parameter's misspelled old name, kept so that older code still works
+    basis = [rd, cd]
+    assert len(find_strategies(basis, long_runnning=False)) == 1
+    assert len(find_strategies(basis, long_runnning=True)) == 2
+    assert len(find_strategies(basis, long_running=True, long_runnning=False)) == 1
+    assert len(find_strategies(basis, False)) == 1
+
+
 def test_find_strategies():
     b1 = [Perm((0, 1, 2, 3, 4))]
     b2 = Basis(*[Perm((0, 1, 2, 3)), Perm((2, 0, 1))])
     b3 = [Perm((1, 3, 0, 2)), Perm((2, 0, 3, 1))]
-    assert len(find_strategies(b1, long_runnning=True)) == 0
-    assert len(find_strategies(b1, long_runnning=False)) == 0
+    assert len(find_strategies(b1, long_running=True)) == 0
+    assert len(find_strategies(b1, long_running=False)) == 0
     assert len(find_strategies(b2)) > 0
-    assert len(find_strategies(b3, long_runnning=False)) == 1
-    assert len(find_strategies(b3, long_runnning=True)) == 2
+    assert len(find_strategies(b3, long_running=False)) == 1
+    assert len(find_strategies(b3, long_running=True)) == 2
     assert any(isinstance(s, InsertionEncodingStrategy) for s in find_strategies(b2))
     assert any(isinstance(s, RuCuCoreStrategy) for s in find_strategies([ru, cu]))
