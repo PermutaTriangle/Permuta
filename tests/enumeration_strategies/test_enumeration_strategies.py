@@ -1,3 +1,5 @@
+import pytest
+
 from permuta import Perm
 from permuta.enumeration_strategies import all_enumeration_strategies, find_strategies
 from permuta.enumeration_strategies.core_strategies import (
@@ -67,6 +69,16 @@ def test_find_strategies_still_takes_long_runnning():
     assert len(find_strategies(basis, long_runnning=True)) == 2
     assert len(find_strategies(basis, long_running=True, long_runnning=False)) == 1
     assert len(find_strategies(basis, False)) == 1
+
+
+def test_the_old_name_overrides_the_new_both_ways():
+    # long_runnning wins over long_running when given, True over False too
+    basis = [rd, cd]
+    assert len(find_strategies(basis, long_running=False, long_runnning=True)) == 2
+    assert len(find_strategies(basis, False, long_runnning=True)) == 2
+    assert len(find_strategies(basis, True, long_runnning=False)) == 1
+    with pytest.raises(TypeError):
+        find_strategies(basis, True, False)  # the old name is keyword-only
 
 
 def test_find_strategies():
