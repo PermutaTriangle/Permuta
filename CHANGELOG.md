@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   20, where an index can need more than 8 bytes). `auto_bisc` and `bisc`
   accept it as input, and label the lengths it lacks with its property.
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
+- `find_strategies` takes `long_running`, the right spelling of its parameter
+  `long_runnning`, which still works.
 
 ### Changed
 - Minimum Python version is now 3.11; CPython and PyPy 3.10 are no longer supported.

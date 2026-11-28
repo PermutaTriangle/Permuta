@@ -1,4 +1,4 @@
-from typing import Iterable, List, Type
+from typing import Iterable, List, Optional, Type
 
 from permuta import Perm
 
@@ -22,13 +22,28 @@ all_enumeration_strategies: List[Type[EnumerationStrategy]] = (
 
 
 def find_strategies(
-    basis: Iterable[Perm], long_runnning: bool = True
+    basis: Iterable[Perm],
+    long_running: bool = True,
+    *,
+    long_runnning: Optional[bool] = None,
 ) -> List[EnumerationStrategy]:
-    """Test all enumeration strategies against the basis and return a list of
-    potentially useful strategies. If `long_runnning` is False, test only the
-    strategies that can be tested quickly.
+    """Return the enumeration strategies that apply to the class with the basis.
+
+    If long_running is False, only the strategies that can be tested quickly are
+    tried. long_runnning, the misspelled name this parameter had before, is still
+    taken, and overrides long_running when given.
+
+    Examples:
+        >>> basis = [Perm((1, 3, 0, 2)), Perm((2, 0, 3, 1))]
+        >>> [type(strategy).__name__ for strategy in find_strategies(basis)]
+        ['RdCdCoreStrategy', 'FinitelyManySimplesStrategy']
+        >>> quick_strategies = find_strategies(basis, long_running=False)
+        >>> [type(strategy).__name__ for strategy in quick_strategies]
+        ['RdCdCoreStrategy']
     """
-    if long_runnning:
+    if long_runnning is not None:
+        long_running = long_runnning
+    if long_running:
         strategies: List[Type[EnumerationStrategy]] = all_enumeration_strategies
     else:
         strategies = fast_enumeration_strategies

@@ -1978,7 +1978,7 @@ class Perm(Tuple[int], Patt):
 
     def maximal_decreasing_run(self) -> int:
         """Returns the longest decreasing run of consecutive elements starting
-        from the leargest.
+        from the largest.
 
         Examples:
             >>> Perm((3, 1, 2, 4, 0)).maximal_decreasing_run()
