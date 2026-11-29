@@ -77,6 +77,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - The core strategies read a class's minimal basis, so a redundant pattern in the
   basis given, such as 23145 in Av(2314, 3124, 23145), no longer stops one from
   applying.
+- `PermutationStatistic.check_all_transformed` always returned an empty dictionary,
+  and `jointly_transformed_equally_distributed` missed matches: a statistic with
+  itself, and one with a statistic earlier in the table, such as the ascents on
+  Av(231) with the descents on Av(312). It now gives each match once, with the
+  first class's statistics in the table's order.
+- A `BivincularPatt`, `VincularPatt` or `CovincularPatt` hashed unlike the equal
+  `MeshPatt`, and on PyPy unlike itself from one call to the next, so a set or a
+  dictionary could miss it.
+- `Perm.bkv_sortable` printed its working.
 - Supply the dependencies of PyPy's bundled cffi and HPy packages in tox.
 - On a basis holding the pattern 1, four core strategies raised an `AssertionError`,
   and so did `find_strategies`, while the other four applied, though no corollary
