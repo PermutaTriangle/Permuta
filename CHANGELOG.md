@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   - `is_knuth_closed` and `is_shape_closed`, whether the permutations avoiding
     some patterns are closed under Knuth equivalence, or determined by their RSK
     shape.
+- `find_strategies` takes `long_running`, the right spelling of its parameter
+  `long_runnning`, which still works.
 
 ### Changed
 - A basis of mesh patterns that holds the empty pattern gives the right class.

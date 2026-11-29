@@ -124,7 +124,6 @@ def last_skew_component(perm: Perm) -> Perm:
     """Return the last skew component of a permutation."""
     assert len(perm) > 0
     n, i = len(perm), 1
-    i = 1
     comp = {perm[-1]}
     while comp != set(range(i)):
         i += 1
@@ -133,14 +132,14 @@ def last_skew_component(perm: Perm) -> Perm:
 
 
 R_U: Perm = Perm((1, 2, 0, 3))  # 2314, row up
-C_U: Perm = Perm((2, 0, 1, 3))  # 3124, colmn up
+C_U: Perm = Perm((2, 0, 1, 3))  # 3124, column up
 R_D: Perm = Perm((1, 3, 0, 2))  # 2413, row down
 C_D: Perm = Perm((2, 0, 3, 1))  # 3142, column down
 
 
 class RuCuCoreStrategy(CoreStrategy):
-    """This strategies uses independent set of the up-core graph to enumerate a
-    class as inflation of an independent set.
+    """This strategy uses independent sets of the up-core graph to enumerate a
+    class as inflations of independent sets.
     """
 
     patterns_needed: FrozenSet[Perm] = frozenset([R_U, C_U])
@@ -152,8 +151,8 @@ class RuCuCoreStrategy(CoreStrategy):
 
 
 class RdCdCoreStrategy(CoreStrategy):
-    """This strategies uses independent set of the down-core graph to enumerate a
-    class as inflation of an independent set.
+    """This strategy uses independent sets of the down-core graph to enumerate a
+    class as inflations of independent sets.
     """
 
     patterns_needed = frozenset([R_D, C_D])
