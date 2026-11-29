@@ -90,6 +90,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - On a basis holding the pattern 1, four core strategies raised an `AssertionError`,
   and so did `find_strategies`, while the other four applied, though no corollary
   covers Av(1). Now none of them applies.
+- A basis given as an iterator or a generator is read once. `Av` lost its patterns
+  up to and including the first mesh pattern, or raised a `ValueError` when none
+  was a mesh pattern; `is_insertion_encodable` could answer False for an encodable
+  basis; and `find_strategies` raised a `ValueError`.
 - Fixed bug in `Perm.rtlmax_ltrmin_decomposition` and fixed associated tests.
 - `Ru2143CoreStrategy` applied to classes with an extra basis pattern that does not
   start with 1, such as Av(213) and Av(2143, 2314, 3214), which its corollary does
