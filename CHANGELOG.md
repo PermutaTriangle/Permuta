@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   basis given, such as 23145 in Av(2314, 3124, 23145), no longer stops one from
   applying.
 - Supply the dependencies of PyPy's bundled cffi and HPy packages in tox.
+- On a basis holding the pattern 1, four core strategies raised an `AssertionError`,
+  and so did `find_strategies`, while the other four applied, though no corollary
+  covers Av(1). Now none of them applies.
 - Fixed bug in `Perm.rtlmax_ltrmin_decomposition` and fixed associated tests.
 - `Ru2143CoreStrategy` applied to classes with an extra basis pattern that does not
   start with 1, such as Av(213) and Av(2143, 2314, 3214), which its corollary does
