@@ -13,6 +13,17 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   sorted indices of the good ones, whichever is smaller (in a list past length
   20, where an index can need more than 8 bytes). `auto_bisc` and `bisc`
   accept it as input, and label the lengths it lacks with its property.
+- `lives_at` in `auto_bisc`, `bisc` and `run_clean_up`, for a set that lives only
+  at some lengths, such as the lengths 2n: a function of the length, true at the
+  set's lengths, with the set as a property or a `PropertyBitmaps`. At the other
+  lengths a permutation is neither in the set nor out of it: the property is not
+  asked there, their labels are not read, and the clean-up's bases need not keep
+  out any of their permutations. When a basis fails, the permutations it is
+  found with, or learned from, grow to the set's next length, and each basis is
+  checked up to the set's next length past the permutations it is found with, at
+  least. A `lives_at` that is not a function raises a `TypeError`, and one given
+  with a list, a tuple of dictionaries, a stored set's name or a Mapping a
+  `ValueError`, as does a set with no length within 64 past those permutations.
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
 
 ### Changed
