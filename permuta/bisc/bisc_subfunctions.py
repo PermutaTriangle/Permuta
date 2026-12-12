@@ -1,7 +1,7 @@
 from collections.abc import Collection, Iterable, Mapping
 from itertools import chain
 from math import factorial
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from permuta.patterns.meshpatt import MeshPatt
 from permuta.patterns.perm import Perm
@@ -17,6 +17,10 @@ _PatternNumber = Tuple[int, int, int]
 
 # The clean-up's numbers, each to its classical pattern and shading
 _PatternsByNumber = Dict[_PatternNumber, Tuple[Perm, Set[Tuple[int, int]]]]
+
+# lives_at, for a set that lives only at some lengths: a function of the length,
+# true at the set's lengths
+_LivesAt = Callable[[int], object]
 
 
 def mine(
@@ -560,6 +564,12 @@ def patterns_suffice_for_bad(
     return True, []
 
 
+def _lives(lives_at: Optional[_LivesAt], length: int) -> bool:
+    """Whether a set lives at a length: always for lives_at None, and else where
+    lives_at, a function of the length, holds."""
+    return lives_at is None or bool(lives_at(length))
+
+
 def run_clean_up(
     SG: _Patterns,
     B: Mapping[int, Collection[Perm]],
@@ -568,7 +578,58 @@ def run_clean_up(
     limit_monitors: int = 0,
     report: bool = False,
     detailed_report: bool = False,
+    lives_at: Optional[_LivesAt] = None,
 ) -> Tuple[List[List[_PatternNumber]], _PatternsByNumber]:
+    """Return the bases of forbidden patterns SG that keep out the bad permutations B.
+
+    A basis keeps out a permutation that contains one of its patterns. The bad
+    permutations are B's, of each length from the one after SG's shortest
+    patterns up to bm, B's longest length without it, and the patterns are
+    SG's up to length M, its longest without it. Each classical pattern of the
+    shortest length is a bad permutation that only its own patterns keep out,
+    so every basis starts with one of them. A positive limit_monitors is the
+    most patterns a basis may have. report and detailed_report print the
+    search, and the lengths of the bases found are printed.
+
+    lives_at is for a set that lives only at some lengths: a function of the
+    length, true at the set's lengths. At the other lengths a permutation is
+    neither in the set nor out of it: B is not read there, and when the
+    shortest patterns' length is one of them, the bases start empty. None,
+    the default, is every length.
+
+    The bases are returned fewest patterns first, each as a sorted list of
+    numbers (length, pattern, shading), with the dictionary from each number
+    to its pattern and shading.
+
+    Examples:
+        >>> from permuta.bisc import PropertyBitmaps, bisc
+        >>> labels = PropertyBitmaps(Perm.is_increasing)
+        >>> for length in range(5):
+        ...     labels.add_length(length)
+        >>> SG = bisc(Perm.is_increasing, 2, 4)
+        >>> bases, numbers = run_clean_up(SG, labels.bad, 4)
+        <BLANKLINE>
+        The bases found have lengths
+        [1]
+        >>> [numbers[number] for number in bases[0]]
+        [(Perm((1, 0)), set())]
+        >>> def even(length):
+        ...     return length > 0 and length % 2 == 0
+        >>> def is_identity_of_even_length(perm):
+        ...     return len(perm) % 2 == 0 and perm.is_increasing()
+        >>> SG = bisc(is_identity_of_even_length, 2, 4, lives_at=even)
+        >>> SG[0]
+        {Perm(()): [{(0, 0)}]}
+        >>> labels = PropertyBitmaps(is_identity_of_even_length)
+        >>> for length in (2, 4):
+        ...     labels.add_length(length)
+        >>> bases, numbers = run_clean_up(SG, labels.bad, 4, lives_at=even)
+        <BLANKLINE>
+        The bases found have lengths
+        [1]
+        >>> [numbers[number] for number in bases[0]]
+        [(Perm((1, 0)), set())]
+    """
 
     if M is None:
         M = max(k for k in SG.keys() if SG[k] != {})
@@ -586,6 +647,7 @@ def run_clean_up(
         report,
         detailed_report,
         limit_monitors,
+        lives_at,
     )
 
     print("\nThe bases found have lengths")
@@ -622,10 +684,15 @@ def clean_up(
     report=False,
     detailed_report=False,
     limit_monitors=0,
+    lives_at=None,
 ):
     """
     Note that if limit_monitors > 0 then
     we do not remove redundant monitors (last step)
+
+    lives_at, a function of the length or None for every length, is for a set
+    that lives only at some lengths: B is not read at the other lengths, and
+    when the first level's length is one of them, the bases start empty.
     """
     # Dictionaries to go between mesh patterns
     # and numbers (length, pattern number, shading number)
@@ -661,7 +728,13 @@ def clean_up(
         filter(lambda x: x in SG.keys(), range(patt_len_min, patt_len_max + 1))
     )  # [SG_keys[0]]
 
-    if limit_monitors:
+    # Each classical pattern of the first level is a bad permutation, which
+    # contains no shorter pattern: only its own mesh patterns keep it out, so
+    # every basis takes one of them. With lives_at, a set that does not live
+    # at that length has no bad permutations there, and the bases start empty
+    first_level_is_lived = _lives(lives_at, len_calc_patts[0])
+
+    if limit_monitors and first_level_is_lived:
         if limit_monitors < len(SG[patt_len_min].keys()):
             print("You need to allow larger bases")
             return [], dict_numbs_to_patts
@@ -671,14 +744,19 @@ def clean_up(
     if report:
         print("Creating the sets to monitor")
         print()
-    monitor = list(
-        one_for_each(
-            [
-                [(len_calc_patts[0], x, y) for y in sg[len_calc_patts[0]][x]]
-                for x in sg[len_calc_patts[0]]
-            ]
+    if first_level_is_lived:
+        monitor = list(
+            one_for_each(
+                [
+                    [(len_calc_patts[0], x, y) for y in sg[len_calc_patts[0]][x]]
+                    for x in sg[len_calc_patts[0]]
+                ]
+            )
         )
-    )
+    else:
+        # One basis to monitor, empty so far: the bad permutations of the
+        # set's lengths add its patterns
+        monitor = [[]]
 
     if report:
         print("There are " + str(len(monitor)) + " potential bases to monitor")
@@ -694,6 +772,11 @@ def clean_up(
             print("-----------")
     # perm_len_min should be 1+len_calc_patts[0]
     for L in range(perm_len_min, perm_len_max + 1):
+
+        if not _lives(lives_at, L):
+            # The set does not live at this length: its permutations are
+            # neither in the set nor out of it, and none is bad
+            continue
 
         # Restricting to the pattern lengths that are smaller than the length of
         # the permutations we are looking at
