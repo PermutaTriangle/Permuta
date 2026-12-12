@@ -2,12 +2,13 @@
 lives only at some lengths: at the other lengths a permutation is neither in
 the set nor out of it. The property is never asked there and the labels there
 are never read; the permutations grow to the set's next length when a basis
-fails, and by one length when longer patterns are learned, and each basis is
-checked at one of the set's lengths past the permutations it is found with; the
-clean-up's bases start empty when the set does not live at its shortest
-patterns' length; and lives_at true at every length answers and prints as no
-lives_at does. Without lives_at, the growth, the checks, the first basis size
-and the clean-up's start are as before."""
+fails, and by one length when longer patterns are learned; each basis is
+checked up to 8 at least, and at one of the set's lengths past the permutations
+it is found with, which the property labels as the checks reach it, or else
+auto_bisc stops; the clean-up's bases start empty when the set does not live at
+its shortest patterns' length; and on two sets, lives_at true at every length
+answers and prints as no lives_at does. Without lives_at, the growth, the
+checks, the first basis size and the clean-up's start are as before."""
 
 import contextlib
 import importlib
@@ -291,6 +292,9 @@ def failing_once(monkeypatch, name, call, record=None):
     monkeypatch.setattr(bisc_module, name, failing)
 
 
+BAD, GOOD = "patterns_suffice_for_bad", "patterns_suffice_for_good"
+
+
 def test_learning_longer_patterns_grows_the_permutations_by_one(monkeypatch):
     """Av(132) at the even lengths: the patterns of length 2, learned from the
     permutations up to length 4, do not keep out every bad permutation, and
@@ -335,12 +339,15 @@ def test_a_failing_basis_grows_the_permutations_to_the_sets_next_length(
         assert learned == [(2, 4), (2, 6)]
 
 
-def test_a_failing_basis_grows_n_by_one_where_the_set_lives_at_every_length(
-    monkeypatch,
-):
-    failing_once(monkeypatch, "patterns_suffice_for_bad", 2)
+def test_the_checks_never_fall_after_a_bad_basis(monkeypatch):
+    """The increasing permutations with lives_at true at every length, with the
+    first basis made to fail: n grows by one, to 5, whose next length, 6, lies
+    below the checks' 8, and they stay at 8."""
+    record = []
+    failing_once(monkeypatch, BAD, 2, record)
     answer, printed = run(auto_bisc, Perm.is_increasing, lives_at=lambda length: True)
     assert "Increasing perm length to 5" in printed
+    assert record == [(BAD, 8)] * 3
     assert answer == BASIS_21
 
 
@@ -359,6 +366,26 @@ def test_the_checks_after_a_bad_basis_reach_the_sets_next_length_past_n(
     assert after_failure, record
     assert max(L for _, L in after_failure) >= 9, record
     assert answer == BASIS_21
+
+
+def test_a_bad_basis_needing_bitmaps_the_property_bitmaps_lacks_ends_the_search():
+    """The lengths 3n, with the avoiders of 012 at 3 and 6 and nothing at 9,
+    given as the bitmaps of 3 and 6 alone, with no property. The first basis
+    fails the check of the bad permutations, n grows to 6, and the checks must
+    reach 9, which has no labels and no property to label it: auto_bisc says
+    so and returns None, as it does at a round's end."""
+
+    def member(perm):
+        return len(perm) in (3, 6) and perm.avoids(Perm((0, 1, 2)))
+
+    labels = PropertyBitmaps(
+        bitmaps={length: bitmap_of(length, member) for length in (3, 6)}
+    )
+    answer, printed = run(auto_bisc, labels, lives_at=three_n)
+    assert answer is None
+    assert "A bad basis was chosen.\nIncreasing perm length to 6\n" in printed
+    assert printed.endswith("You need to add bitmaps of longer permutations\n")
+    assert sorted(labels.bitmaps) == [3, 6]
 
 
 class Checked(Exception):
@@ -390,9 +417,6 @@ def test_the_checks_reach_one_of_the_sets_lengths_past_the_permutations(
     assert asked == {3, 9}
 
 
-BAD, GOOD = "patterns_suffice_for_bad", "patterns_suffice_for_good"
-
-
 @pytest.mark.parametrize(
     "bad_call, good_call, checks",
     [
@@ -401,17 +425,26 @@ BAD, GOOD = "patterns_suffice_for_bad", "patterns_suffice_for_good"
     ],
     ids=["A bad basis was chosen", "This is a bad basis"],
 )
-def test_the_checks_grow_past_a_length_the_set_skips_without_labeling_it(
+def test_the_sets_next_length_the_checks_reach_is_labeled(
     monkeypatch, bad_call, good_call, checks
 ):
-    """The identities of the lengths 3, 6 and from 10 on, given with the
-    labels of length 10, and with the first basis made to fail either way: the
-    permutations grow from length 4 to 6, and the checks from 8 to 10, the
-    set's next length past 6, before the next basis or patterns are checked.
-    Length 9 is not labeled, and the run ends at the first check up to 10."""
+    """The identities of the lengths 3, 6 and from 10 on, with the first basis
+    made to fail either way: the permutations grow from length 4 to 6, and the
+    checks from 8 to 10, the set's next length past 6, before the next basis or
+    patterns are checked. The property labels 10, and not 9, before the first
+    check up to 10, which ends the run. Labeling 10 would take too long, so it
+    is recorded, not done."""
 
     def lives_at(length):
         return length in (3, 6) or length >= 10
+
+    labeled = []
+    add_length = PropertyBitmaps.add_length
+
+    def recorded_add_length(self, length):
+        labeled.append(length)
+        if length <= 8:
+            add_length(self, length)
 
     check = bisc_module.patterns_suffice_for_bad
 
@@ -420,18 +453,34 @@ def test_the_checks_grow_past_a_length_the_set_skips_without_labeling_it(
             raise Checked
         return check(SG, L, B, stop_on_failure)
 
+    monkeypatch.setattr(PropertyBitmaps, "add_length", recorded_add_length)
     monkeypatch.setattr(bisc_module, BAD, ending_at_10)
     record = []
     failing_once(monkeypatch, BAD, bad_call, record)
     failing_once(monkeypatch, GOOD, good_call, record)
     prop, asked = asking(lives_at, identities_at(lives_at))
-    identity_of_length_10 = b"\x01" + bytes((factorial(10) + 7) // 8 - 1)
-    labels = PropertyBitmaps(prop, bitmaps={10: identity_of_length_10})
     with pytest.raises(Checked):
-        run(auto_bisc, labels, lives_at=lives_at)
+        run(auto_bisc, prop, lives_at=lives_at)
     assert record == checks
+    assert labeled == [3, 6, 10]
     assert asked == {3, 6}
-    assert sorted(labels.bitmaps) == [3, 6, 10]
+
+
+def test_the_new_lengths_are_labeled_and_printed_at_the_sets_lengths_alone():
+    """Lengths 2 to 6 for a set of the even lengths, with length 2 labeled
+    already: 4 and 6 are labeled, each with its line, and 3 and 5 are not."""
+    labels = PropertyBitmaps(Perm.is_increasing)
+    for length in range(3):
+        labels.add_length(length)
+    labeled, printed = run(
+        bisc_module._label_missing_lengths, labels, range(2, 7), even
+    )
+    assert labeled
+    assert printed.splitlines() == [
+        "Adding perms of length 4",
+        "Adding perms of length 6",
+    ]
+    assert sorted(labels.bitmaps) == [0, 1, 2, 4, 6]
 
 
 def test_without_lives_at_every_basis_keeps_out_the_shortest_patterns():
@@ -492,6 +541,27 @@ def test_without_lives_at_the_checks_stay_at_8_where_n_reaches_7():
     answer, printed = run(auto_bisc, avoids_12345)
     assert "up to length 9" not in printed
     assert answer == {5: {Perm((0, 1, 2, 3, 4)): [set()]}}
+
+
+def test_without_lives_at_the_checks_stay_for_the_round_after_bad_bases(monkeypatch):
+    """The increasing permutations, with four bases in a row made to fail: n
+    grows by one each time, to 8, and the checks stay at 8 for the round, as
+    before, though the last basis is found with the permutations through 8."""
+    check = bisc_module.patterns_suffice_for_bad
+    checked_to = []
+
+    def failing_four_times(SG, L, B, stop_on_failure=False):
+        checked_to.append(L)
+        if 2 <= len(checked_to) <= 5:
+            return False, []
+        return check(SG, L, B, stop_on_failure)
+
+    monkeypatch.setattr(bisc_module, BAD, failing_four_times)
+    answer, printed = run(auto_bisc, Perm.is_increasing)
+    assert "Increasing perm length to 8" in printed
+    assert checked_to == [8] * 6
+    assert "Adding perms" not in printed
+    assert answer == BASIS_21
 
 
 def test_a_function_standing_in_for_bisc_need_not_take_lives_at(monkeypatch):
@@ -555,3 +625,20 @@ def test_the_sets_next_length_is_looked_for_within_64_lengths():
     assert bisc_module._next_length(4, lambda length: length == 68) == 68
     with pytest.raises(ValueError, match=r"from 5 to 68$"):
         bisc_module._next_length(4, lambda length: length == 69)
+
+
+def test_after_a_bad_basis_the_sets_next_length_is_looked_for_within_64_lengths(
+    monkeypatch,
+):
+    """The identities of the lengths 3 and 6 alone, with the first basis made
+    to fail: n grows to 6, and the set has no length from 7 to 70 to check the
+    next basis at, so a ValueError says so."""
+
+    def three_or_six(length):
+        return length in (3, 6)
+
+    failing_once(monkeypatch, BAD, 2)
+    with pytest.raises(
+        ValueError, match=r"^lives_at holds at none of the 64 lengths from 7 to 70$"
+    ):
+        run(auto_bisc, identities_at(three_or_six), lives_at=three_or_six)

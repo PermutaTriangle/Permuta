@@ -387,12 +387,13 @@ def auto_bisc(
                         print("A bad basis was chosen.")
                         n = _next_length(n, lives_at)
                         print("Increasing perm length to {}".format(n))
-                        if lives_at is not None and L < _next_length(n, lives_at):
+                        past_n = _next_length(n, lives_at)
+                        if lives_at is not None and L < past_n:
                             # The next basis is checked at one of the set's
                             # lengths past the permutations it is found with,
-                            # as each round's end makes sure. For a set of
-                            # every length L stays for the round, as before
-                            oldL, L = L, _next_length(n, lives_at)
+                            # as each round's end makes sure. Without
+                            # lives_at L stays for the round, as before
+                            oldL, L = L, past_n
                             if not _label_missing_lengths(
                                 property_bitmaps, range(oldL + 1, L + 1), lives_at
                             ):
