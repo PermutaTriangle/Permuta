@@ -2,10 +2,12 @@
 lives only at some lengths: at the other lengths a permutation is neither in
 the set nor out of it. The property is never asked there and the labels there
 are never read; the permutations grow to the set's next length when a basis
-fails, and by one length when longer patterns are learned, and the checks reach
-one of the set's lengths past them; the clean-up's bases start empty when the
-set does not live at its shortest patterns' length; and lives_at true at every
-length answers and prints as no lives_at does."""
+fails, and by one length when longer patterns are learned, and each basis is
+checked at one of the set's lengths past the permutations it is found with; the
+clean-up's bases start empty when the set does not live at its shortest
+patterns' length; and lives_at true at every length answers and prints as no
+lives_at does. Without lives_at, the growth, the checks, the first basis size
+and the clean-up's start are as before."""
 
 import contextlib
 import importlib
@@ -59,7 +61,7 @@ def bitmap_of(length, prop):
     for index, perm in enumerate(Perm.of_length(length)):
         if prop(perm):
             label_bits |= 1 << index
-    return label_bits.to_bytes((len(list(Perm.of_length(length))) + 7) // 8, "little")
+    return label_bits.to_bytes((factorial(length) + 7) // 8, "little")
 
 
 def run(function, *args, **kwargs):
@@ -97,7 +99,7 @@ def test_auto_bisc_describes_the_identities_at_the_sets_lengths(lives_at):
 def test_without_lives_at_the_identities_of_even_length_are_not_described():
     """As given at every length, the set needs a pattern that keeps out the
     identities of odd length alone, which no mesh pattern of these lengths
-    does: the clean-up finds no basis, and auto_bisc learns longer patterns."""
+    does: the clean-up finds no basis among them."""
     bad = PropertyBitmaps(identities_at(even))
     for length in range(5):
         bad.add_length(length)
@@ -124,6 +126,27 @@ def test_the_clean_up_starts_empty_where_the_set_does_not_live():
     assert printed == "\nThe bases found have lengths\n[1]\n"
 
 
+def test_run_clean_up_does_not_read_the_bad_permutations_at_other_lengths():
+    """B calls every permutation of an odd length bad; the set does not live
+    there, so they are not read, and the basis is 21 alone."""
+    members = identities_at(even)
+    labels = PropertyBitmaps(members)
+    all_bad = PropertyBitmaps(lambda perm: False)
+    for length in range(6):
+        labels.add_length(length)
+        all_bad.add_length(length)
+    mixed = {
+        length: (all_bad if length % 2 else labels).bad[length] for length in range(6)
+    }
+    SG = bisc(members, 2, 4, lives_at=even)
+    (bases, numbers), _ = run(
+        run_clean_up, SG, mixed, 4, 2, limit_monitors=1, lives_at=even
+    )
+    assert [[numbers[number] for number in basis] for basis in bases] == [
+        [(Perm((1, 0)), set())]
+    ]
+
+
 def test_a_basis_may_have_one_pattern_where_the_shortest_length_is_not_lived():
     """The identities of every length but 2: the shortest patterns learned are
     of length 2, 01 and 10, where the set does not live, so neither keeps out
@@ -142,6 +165,20 @@ def test_a_basis_may_have_one_pattern_where_the_shortest_length_is_not_lived():
     tried = [line for line in printed.splitlines() if line.startswith("Trying")]
     assert tried == ["Trying to find a basis with at most 1 patterns"]
     assert "You need to allow larger bases" not in printed
+
+
+def test_a_set_with_none_of_its_lengths_in_the_sample_through_4():
+    """The set lives at 5 to 8: the sample through 4 holds none of its lengths,
+    the shortest patterns are of length 0, where it does not live, and the first
+    basis, empty, is found bad."""
+
+    def five_to_eight(length):
+        return 5 <= length <= 8
+
+    prop, asked = asking(five_to_eight, identities_at(five_to_eight))
+    answer, _ = run(auto_bisc, prop, lives_at=five_to_eight)
+    assert answer == BASIS_21
+    assert asked == {5, 6, 7, 8}
 
 
 @pytest.mark.parametrize(
@@ -167,6 +204,23 @@ def test_the_labels_at_the_other_lengths_are_never_read():
         assert labels.bitmaps[length] == bitmap
 
 
+def test_labels_at_every_length_with_no_property_and_junk_at_the_other_lengths():
+    members = identities_at(even)
+
+    def everything(perm):
+        return True
+
+    bitmaps = {
+        length: bitmap_of(length, members if even(length) else everything)
+        for length in range(1, 9)
+    }
+    labels = PropertyBitmaps(bitmaps=bitmaps)
+    answer, _ = run(auto_bisc, labels, lives_at=even)
+    assert answer == BASIS_21
+    assert sorted(labels.bitmaps) == list(range(1, 9))
+    assert bisc(labels, 2, 6, lives_at=even) == bisc(members, 2, 6, lives_at=even)
+
+
 def test_a_property_bitmaps_needs_labels_at_the_sets_lengths_alone():
     """Bitmaps of the lengths 3 and 6 alone, with no property, are all
     auto_bisc and bisc read of the identities of the lengths 3n."""
@@ -180,6 +234,30 @@ def test_a_property_bitmaps_needs_labels_at_the_sets_lengths_alone():
     assert bisc(labels, 2, 6, lives_at=three_n) == bisc(
         asking(three_n, identities)[0], 2, 6, lives_at=three_n
     )
+
+
+def test_bisc_with_m_past_n_asks_the_property_at_the_sets_lengths_up_to_n():
+    prop, asked = asking(even, identities_at(even))
+    answer = bisc(prop, 6, 4, lives_at=even)
+    assert asked == {2, 4}
+    assert answer == bisc(identities_at(even), 6, 4, lives_at=even)
+
+
+def test_the_view_of_the_sets_lengths_is_a_mapping_of_the_labeled_lengths():
+    labels = PropertyBitmaps(identities_at(even))
+    for length in (2, 4):
+        labels.add_length(length)
+    views = bisc_module._at_lived_lengths(labels.bad, even)
+    assert sorted(views) == [2, 4]
+    assert len(views) == 2
+    assert 2 in views and 4 in views
+    assert 0 in views and 3 in views and 7 in views
+    assert 6 not in views
+    assert -1 not in views and 2.5 not in views and "x" not in views
+    assert views[3] == () and len(views[4]) == 23
+    assert 6 not in views.keys()
+    with pytest.raises(KeyError):
+        views[6]
 
 
 def tracing_bisc(monkeypatch):
@@ -196,16 +274,19 @@ def tracing_bisc(monkeypatch):
     return learned
 
 
-def failing_once(monkeypatch, name, call):
-    """Make auto_bisc's check of that name fail at the call-th call alone."""
+def failing_once(monkeypatch, name, call, record=None):
+    """Make auto_bisc's check of that name fail at its call-th call alone
+    (never, for 0), and record each call's L as (name, L) in record."""
     check = getattr(bisc_module, name)
     calls = []
 
-    def failing(*args, **kwargs):
+    def failing(SG, L, *args, **kwargs):
         calls.append(None)
+        if record is not None:
+            record.append((name, L))
         if len(calls) == call:
             return False, []
-        return check(*args, **kwargs)
+        return check(SG, L, *args, **kwargs)
 
     monkeypatch.setattr(bisc_module, name, failing)
 
@@ -254,8 +335,34 @@ def test_a_failing_basis_grows_the_permutations_to_the_sets_next_length(
         assert learned == [(2, 4), (2, 6)]
 
 
+def test_a_failing_basis_grows_n_by_one_where_the_set_lives_at_every_length(
+    monkeypatch,
+):
+    failing_once(monkeypatch, "patterns_suffice_for_bad", 2)
+    answer, printed = run(auto_bisc, Perm.is_increasing, lives_at=lambda length: True)
+    assert "Increasing perm length to 5" in printed
+    assert answer == BASIS_21
+
+
+def test_the_checks_after_a_bad_basis_reach_the_sets_next_length_past_n(
+    monkeypatch,
+):
+    """The identities of the lengths 3n, with the first basis made to fail: n
+    goes from 4 to 6, so the basis found with the permutations through 6 is
+    checked through 9, the set's next length past 6."""
+    record = []
+    failing_once(monkeypatch, "patterns_suffice_for_bad", 2, record)
+    answer, printed = run(auto_bisc, identities_at(three_n), lives_at=three_n)
+    assert "A bad basis was chosen." in printed
+    assert "Increasing perm length to 6" in printed
+    after_failure = record[2:]
+    assert after_failure, record
+    assert max(L for _, L in after_failure) >= 9, record
+    assert answer == BASIS_21
+
+
 class Checked(Exception):
-    """Raised in place of auto_bisc's first check, to end the run there."""
+    """Raised in place of one of auto_bisc's checks, to end the run there."""
 
 
 def test_the_checks_reach_one_of_the_sets_lengths_past_the_permutations(
@@ -283,37 +390,108 @@ def test_the_checks_reach_one_of_the_sets_lengths_past_the_permutations(
     assert asked == {3, 9}
 
 
+BAD, GOOD = "patterns_suffice_for_bad", "patterns_suffice_for_good"
+
+
+@pytest.mark.parametrize(
+    "bad_call, good_call, checks",
+    [
+        (2, 0, [(BAD, 8), (BAD, 8), (BAD, 10)]),
+        (0, 1, [(BAD, 8), (BAD, 8), (GOOD, 8), (BAD, 10)]),
+    ],
+    ids=["A bad basis was chosen", "This is a bad basis"],
+)
 def test_the_checks_grow_past_a_length_the_set_skips_without_labeling_it(
-    monkeypatch,
+    monkeypatch, bad_call, good_call, checks
 ):
     """The identities of the lengths 3, 6 and from 10 on, given with the
-    labels of length 10, and with the first basis made to fail: the
+    labels of length 10, and with the first basis made to fail either way: the
     permutations grow from length 4 to 6, and the checks from 8 to 10, the
-    set's next length past 6. Length 9 is not labeled, and the run ends at the
-    check up to 10."""
+    set's next length past 6, before the next basis or patterns are checked.
+    Length 9 is not labeled, and the run ends at the first check up to 10."""
 
     def lives_at(length):
         return length in (3, 6) or length >= 10
 
-    checked_to = []
     check = bisc_module.patterns_suffice_for_bad
 
-    def checking(SG, L, B, stop_on_failure=False):
-        checked_to.append(L)
+    def ending_at_10(SG, L, B, stop_on_failure=False):
         if L == 10:
             raise Checked
         return check(SG, L, B, stop_on_failure)
 
-    failing_once(monkeypatch, "patterns_suffice_for_good", 1)
-    monkeypatch.setattr(bisc_module, "patterns_suffice_for_bad", checking)
+    monkeypatch.setattr(bisc_module, BAD, ending_at_10)
+    record = []
+    failing_once(monkeypatch, BAD, bad_call, record)
+    failing_once(monkeypatch, GOOD, good_call, record)
     prop, asked = asking(lives_at, identities_at(lives_at))
     identity_of_length_10 = b"\x01" + bytes((factorial(10) + 7) // 8 - 1)
     labels = PropertyBitmaps(prop, bitmaps={10: identity_of_length_10})
     with pytest.raises(Checked):
         run(auto_bisc, labels, lives_at=lives_at)
-    assert checked_to == [8, 8, 10]
+    assert record == checks
     assert asked == {3, 6}
     assert sorted(labels.bitmaps) == [3, 6, 10]
+
+
+def test_without_lives_at_every_basis_keeps_out_the_shortest_patterns():
+    """Every permutation but 21: the bad 21 is kept out by its own pattern alone,
+    the fully shaded 21, and no permutation of length 3 is bad, so every basis
+    starts with that pattern, as before, not empty."""
+
+    def all_but_21(perm):
+        return perm != Perm((1, 0))
+
+    labels = PropertyBitmaps(all_but_21)
+    for length in range(4):
+        labels.add_length(length)
+    SG = bisc(all_but_21, 2, 3)
+    (bases, numbers), _ = run(run_clean_up, SG, labels.bad, 3)
+    assert [[numbers[number][0] for number in basis] for basis in bases] == [
+        [Perm((1, 0))]
+    ]
+
+
+def avoids_123_and_321(perm):
+    return perm.avoids(Perm((0, 1, 2)), Perm((2, 1, 0)))
+
+
+def test_without_lives_at_the_first_basis_size_is_the_shortest_patterns_number():
+    """Av(123, 321): each of its two shortest patterns is a bad permutation that
+    only its own patterns keep out, so the first basis size tried is 2, as
+    before."""
+    answer, printed = run(auto_bisc, avoids_123_and_321)
+    tries = [line for line in printed.splitlines() if line.startswith("Trying")]
+    assert tries[0] == "Trying to find a basis with at most 2 patterns"
+    assert "You need to allow larger bases" not in printed
+    assert answer == {3: {Perm((0, 1, 2)): [set()], Perm((2, 1, 0)): [set()]}}
+
+
+def test_without_lives_at_a_failing_basis_grows_n_by_one(monkeypatch):
+    failing_once(monkeypatch, BAD, 2)
+    answer, printed = run(auto_bisc, Perm.is_increasing)
+    assert "Increasing perm length to 5" in printed
+    assert answer == BASIS_21
+
+
+def test_without_lives_at_a_basis_learned_bad_grows_n_by_one(monkeypatch):
+    failing_once(monkeypatch, GOOD, 1)
+    answer, printed = run(auto_bisc, Perm.is_increasing)
+    assert "This is a bad basis." in printed
+    assert "Learning patterns of length 2 using perms of length 5" in printed
+    assert answer == BASIS_21
+
+
+def test_without_lives_at_the_checks_stay_at_8_where_n_reaches_7():
+    """Av(12345) is learned at m = 5 from the permutations through 7, and L stays
+    8, as before."""
+
+    def avoids_12345(perm):
+        return perm.avoids(Perm((0, 1, 2, 3, 4)))
+
+    answer, printed = run(auto_bisc, avoids_12345)
+    assert "up to length 9" not in printed
+    assert answer == {5: {Perm((0, 1, 2, 3, 4)): [set()]}}
 
 
 def test_a_function_standing_in_for_bisc_need_not_take_lives_at(monkeypatch):
@@ -336,24 +514,43 @@ def test_a_function_standing_in_for_bisc_need_not_take_lives_at(monkeypatch):
     assert run(auto_bisc, Perm.stack_sortable)[0] == {3: {Perm((1, 2, 0)): [set()]}}
 
 
+NOT_A_FUNCTION = r"^lives_at must be None or a function of the length, not {}$"
+NOT_A_PROPERTY = r"^lives_at needs the set as a property or a PropertyBitmaps, not {}$"
+
+
 def test_lives_at_must_be_a_function_with_a_property_or_a_property_bitmaps():
-    with pytest.raises(TypeError, match="function of the length"):
+    with pytest.raises(TypeError, match=NOT_A_FUNCTION.format("list")):
         auto_bisc(Perm.is_increasing, lives_at=[2, 4])
-    with pytest.raises(TypeError, match="function of the length"):
+    with pytest.raises(TypeError, match=NOT_A_FUNCTION.format("int")):
         bisc(Perm.is_increasing, 2, 4, lives_at=4)
     identities = [Perm(range(length)) for length in range(9)]
-    for prop in (identities, ({2: [Perm((0, 1))]}, {2: [Perm((1, 0))]}), "smooth"):
-        with pytest.raises(ValueError, match="a property or a PropertyBitmaps"):
+    for prop, type_name in (
+        (identities, "list"),
+        (({2: [Perm((0, 1))]}, {2: [Perm((1, 0))]}), "tuple"),
+        ("smooth", "str"),
+    ):
+        with pytest.raises(ValueError, match=NOT_A_PROPERTY.format(type_name)):
             auto_bisc(prop, lives_at=even)
-    for A in (identities, {length: [Perm(range(length))] for length in range(5)}):
-        with pytest.raises(ValueError, match="a property or a PropertyBitmaps"):
+    for A, type_name in (
+        (identities, "list"),
+        ({length: [Perm(range(length))] for length in range(5)}, "dict"),
+    ):
+        with pytest.raises(ValueError, match=NOT_A_PROPERTY.format(type_name)):
             bisc(A, 2, 4, lives_at=even)
+
+
+def test_the_next_length_is_the_very_next_one_when_the_set_lives_there():
+    assert bisc_module._next_length(4, lambda length: length == 5) == 5
+    assert bisc_module._next_length(4, lambda length: True) == 5
+    assert bisc_module._next_length(4, None) == 5
 
 
 def test_the_sets_next_length_is_looked_for_within_64_lengths():
     """A set with no length past the first permutations auto_bisc learns from,
     4: its next length is looked for from 5 to 68."""
-    with pytest.raises(ValueError, match=r"^lives_at holds at no length from 5 to 68$"):
+    with pytest.raises(
+        ValueError, match=r"^lives_at holds at none of the 64 lengths from 5 to 68$"
+    ):
         auto_bisc(Perm.is_increasing, lives_at=lambda length: 0 < length <= 4)
     assert bisc_module._next_length(4, lambda length: length == 68) == 68
     with pytest.raises(ValueError, match=r"from 5 to 68$"):

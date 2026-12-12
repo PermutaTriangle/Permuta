@@ -534,6 +534,12 @@ def patterns_suffice_for_bad(SG, L, B, stop_on_failure=False):
     return True, []
 
 
+def _lives(lives_at, length):
+    """Whether a set lives at a length: always for lives_at None, and else where
+    lives_at, a function of the length, holds."""
+    return lives_at is None or bool(lives_at(length))
+
+
 def run_clean_up(
     SG,
     B,
@@ -653,6 +659,10 @@ def clean_up(
     """
     Note that if limit_monitors > 0 then
     we do not remove redundant monitors (last step)
+
+    lives_at, a function of the length or None for every length, is for a set
+    that lives only at some lengths: B is not read at the other lengths, and
+    when the first level's length is one of them, the bases start empty.
     """
     # Dictionaries to go between mesh patterns
     # and numbers (length, pattern number, shading number)
@@ -692,7 +702,7 @@ def clean_up(
     # contains no shorter pattern: only its own mesh patterns keep it out, so
     # every basis takes one of them. With lives_at, a set that does not live
     # at that length has no bad permutations there, and the bases start empty
-    first_level_is_lived = lives_at is None or bool(lives_at(len_calc_patts[0]))
+    first_level_is_lived = _lives(lives_at, len_calc_patts[0])
 
     if limit_monitors and first_level_is_lived:
         if limit_monitors < len(SG[patt_len_min].keys()):
@@ -714,6 +724,8 @@ def clean_up(
             )
         )
     else:
+        # One basis to monitor, empty so far: the bad permutations of the
+        # set's lengths add its patterns
         monitor = [[]]
 
     if report:
@@ -731,7 +743,7 @@ def clean_up(
     # perm_len_min should be 1+len_calc_patts[0]
     for L in range(perm_len_min, perm_len_max + 1):
 
-        if lives_at is not None and not lives_at(L):
+        if not _lives(lives_at, L):
             # The set does not live at this length: its permutations are
             # neither in the set nor out of it, and none is bad
             continue

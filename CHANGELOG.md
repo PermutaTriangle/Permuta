@@ -19,8 +19,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   lengths a permutation is neither in the set nor out of it: the property is not
   asked there, their labels are not read, and the clean-up's bases need not keep
   out any of their permutations. When a basis fails, the permutations it is
-  found with, or learned from, grow to the set's next length, and the checks
-  reach the set's next length past the permutations learned from.
+  found with, or learned from, grow to the set's next length, and each basis is
+  checked up to the set's next length past the permutations it is found with, at
+  least. A `lives_at` that is not a function raises a `TypeError`, and one given
+  with a list, a tuple of dictionaries, a stored set's name or a Mapping a
+  `ValueError`, as does a set with no length within 64 past those permutations.
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
 
 ### Changed

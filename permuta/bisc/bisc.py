@@ -7,6 +7,7 @@ from array import array
 from collections.abc import Collection, Mapping, Sequence
 from math import factorial
 from typing import (
+    Any,
     Callable,
     Dict,
     Final,
@@ -21,6 +22,7 @@ from typing import (
 )
 
 from permuta.bisc.bisc_subfunctions import (
+    _lives,
     forb,
     mine,
     patterns_suffice_for_bad,
@@ -37,6 +39,10 @@ from permuta.patterns.perm import Perm
 # classical
 _Patterns = Dict[int, Dict[Perm, List[Set[Tuple[int, int]]]]]
 
+# lives_at, for a set that lives only at some lengths: a function of the length,
+# true at the set's lengths
+_LivesAt = Callable[[int], object]
+
 
 def bisc(
     A: Union[
@@ -49,7 +55,7 @@ def bisc(
     n: Optional[int] = None,
     report: bool = False,
     *,
-    lives_at: Optional[Callable[[int], object]] = None,
+    lives_at: Optional[_LivesAt] = None,
 ) -> _Patterns:
     """Return the forbidden patterns of length up to m of a set of permutations.
 
@@ -77,7 +83,9 @@ def bisc(
     length, true at the set's lengths, with A a property or a PropertyBitmaps.
     At the other lengths a permutation is neither in the set nor out of it:
     the property is not asked there, their labels are not read, and a
-    PropertyBitmaps needs none there. None, the default, is every length.
+    PropertyBitmaps needs none there. None, the default, is every length. A
+    lives_at that is not a function is a TypeError, and one with A a list or a
+    Mapping a ValueError.
 
     The patterns are returned as a dictionary from length to {pattern:
     [shadings]}, where each shading is a set of boxes, and an empty one makes
@@ -86,6 +94,16 @@ def bisc(
     Examples:
         >>> bisc(Perm.stack_sortable, 3, 5)
         {3: {Perm((1, 2, 0)): [set()]}}
+        >>> asked = set()
+        >>> def is_identity_of_even_length(perm):
+        ...     asked.add(len(perm))
+        ...     return len(perm) % 2 == 0 and perm.is_increasing()
+        >>> def even(length):
+        ...     return length > 0 and length % 2 == 0
+        >>> bisc(is_identity_of_even_length, 2, 4, lives_at=even)[2]
+        {Perm((1, 0)): [set()]}
+        >>> sorted(asked)
+        [2, 4]
     """
     _check_lives_at(A, lives_at)
     if isinstance(A, list):
@@ -167,7 +185,7 @@ def auto_bisc(
         "PropertyBitmaps",
     ],
     *,
-    lives_at: Optional[Callable[[int], object]] = None,
+    lives_at: Optional[_LivesAt] = None,
 ) -> Optional[_Patterns]:
     """Return a basis of forbidden patterns that describes a set of permutations.
 
@@ -203,9 +221,11 @@ def auto_bisc(
     fails, the permutations it is found with, or learned from, grow to the
     set's next length, since a length between adds nothing; when longer
     patterns are learned, they grow by one length, as for a set of every
-    length. L reaches the set's next length past the permutations learned
-    from, which must lie within 64 lengths, or a ValueError says so. None, the
-    default, is every length.
+    length. Each basis is checked up to L, which reaches the set's next length
+    past the permutations it is found with; that length must lie within 64
+    lengths of them, or a ValueError says so. None, the default, is every
+    length. A lives_at that is not a function is a TypeError, and one with
+    prop of another kind a ValueError.
 
     The basis is returned in the form bisc returns its patterns.
 
@@ -230,9 +250,8 @@ def auto_bisc(
     L = 8  # Want to sanity check on at least S8, and one above n
     n = 4
     m = 2
-    if lives_at is not None:
-        # The sanity checks reach one of the set's lengths above n
-        L = max(L, _past(n, lives_at))
+    # The sanity checks reach one of the set's lengths above n
+    L = max(L, _next_length(n, lives_at))
 
     if isinstance(prop, list):
         # If a list is passed in then its permutations are the good ones, and
@@ -312,16 +331,16 @@ def auto_bisc(
     # length -> the good (A) and the bad (B) permutations of that length
     A = _at_lived_lengths(property_bitmaps.good, lives_at)
     B = _at_lived_lengths(property_bitmaps.bad, lives_at)
+    # bisc and run_clean_up are given lives_at only when there is one, so that
+    # a function standing in for either, as one that traces it may, need not
+    # take it otherwise
+    lives_at_keyword: Dict[str, Any] = (
+        {} if lives_at is None else {"lives_at": lives_at}
+    )
 
     while True:
         print("Learning patterns of length {} using perms of length {}".format(m, n))
-        # bisc and run_clean_up are given lives_at only when there is one, so
-        # that a function standing in for either, as one that traces it may,
-        # need not take it otherwise
-        if lives_at is None:
-            SG = bisc(property_bitmaps, m, n)
-        else:
-            SG = bisc(property_bitmaps, m, n, lives_at=lives_at)
+        SG = bisc(property_bitmaps, m, n, **lives_at_keyword)
         show_me(SG, more=True)
 
         if SG != {}:
@@ -339,8 +358,9 @@ def auto_bisc(
 
             # Each classical pattern of the shortest length is a bad
             # permutation that only its own patterns keep out, so a basis has
-            # a pattern for each; at a length the set does not live at, none
-            # is bad, and a basis may have a single pattern
+            # a pattern for each, and the search starts at that many. At a
+            # length where the set does not live none is bad, so nothing
+            # bounds a basis from below, and the search starts at one pattern
             shortest_length = min(SG.keys())
             if _lives(lives_at, shortest_length):
                 ib = len(SG[shortest_length].keys())
@@ -349,14 +369,9 @@ def auto_bisc(
             while True:
                 print("Trying to find a basis with at most {} patterns".format(ib))
                 print("using perms of length {}".format(n))
-                if lives_at is None:
-                    bases, dict_numbs_to_patts = run_clean_up(
-                        SG, B, n, limit_monitors=ib
-                    )
-                else:
-                    bases, dict_numbs_to_patts = run_clean_up(
-                        SG, B, n, limit_monitors=ib, lives_at=lives_at
-                    )
+                bases, dict_numbs_to_patts = run_clean_up(
+                    SG, B, n, limit_monitors=ib, **lives_at_keyword
+                )
 
                 if bases:
                     basis = bases[0]
@@ -370,8 +385,18 @@ def auto_bisc(
 
                     if not val:
                         print("A bad basis was chosen.")
-                        n = _past(n, lives_at)
+                        n = _next_length(n, lives_at)
                         print("Increasing perm length to {}".format(n))
+                        if lives_at is not None and L < _next_length(n, lives_at):
+                            # The next basis is checked at one of the set's
+                            # lengths past the permutations it is found with,
+                            # as each round's end makes sure. For a set of
+                            # every length L stays for the round, as before
+                            oldL, L = L, _next_length(n, lives_at)
+                            if not _label_missing_lengths(
+                                property_bitmaps, range(oldL + 1, L + 1), lives_at
+                            ):
+                                return None
                         continue
 
                     val, containing_perms = patterns_suffice_for_good(
@@ -379,7 +404,7 @@ def auto_bisc(
                     )
                     if not val:
                         print("This is a bad basis. Need to learn from longer perms")
-                        n = _past(n, lives_at)
+                        n = _next_length(n, lives_at)
                         break  # breaking out of the inner while-loop
 
                 else:
@@ -405,7 +430,7 @@ def auto_bisc(
             m += 1
 
         oldL = L
-        past_n = _past(n, lives_at)
+        past_n = _next_length(n, lives_at)
         if L < past_n:
             L = past_n
             if isinstance(prop, list) and L > max(A.keys()):
@@ -414,13 +439,10 @@ def auto_bisc(
 
             elif isinstance(prop, (types.FunctionType, PropertyBitmaps)):
                 # The property labels the new lengths
-                for i in range(oldL + 1, L + 1):
-                    if i not in property_bitmaps.bitmaps and _lives(lives_at, i):
-                        if property_bitmaps.prop is None:
-                            print("You need to add bitmaps of longer permutations")
-                            return None
-                        print("Adding perms of length {}".format(i))
-                        property_bitmaps.add_length(i)
+                if not _label_missing_lengths(
+                    property_bitmaps, range(oldL + 1, L + 1), lives_at
+                ):
+                    return None
 
             elif isinstance(prop, tuple) and L > max(A.keys()):
                 print("You need to add longer permutations to the dictionaries")
@@ -848,44 +870,61 @@ def _check_lives_at(prop: object, lives_at: object) -> None:
     """Check bisc's or auto_bisc's lives_at against its input: None, or a
     function of the length with the set as a property or a PropertyBitmaps,
     which label a length only when it is read. Else a TypeError, or a
-    ValueError for another input."""
+    ValueError for another input, naming the type given."""
     if lives_at is None:
         return
     if not callable(lives_at):
         raise TypeError(
-            "lives_at must be a function of the length, or None for every length"
+            "lives_at must be None or a function of the length, not {}".format(
+                type(lives_at).__name__
+            )
         )
     if not isinstance(prop, (types.FunctionType, PropertyBitmaps)):
-        raise ValueError("lives_at needs the set as a property or a PropertyBitmaps")
+        raise ValueError(
+            "lives_at needs the set as a property or a PropertyBitmaps, "
+            "not {}".format(type(prop).__name__)
+        )
 
 
-def _lives(lives_at: Optional[Callable[[int], object]], length: int) -> bool:
-    """Whether the set lives at a length: always without lives_at."""
-    return lives_at is None or bool(lives_at(length))
-
-
-def _next_length(after: int, lives_at: Callable[[int], object]) -> int:
-    """The set's next length past after: the first within 64 lengths of it
-    where lives_at holds, or a ValueError naming those lengths."""
-    for length in range(after + 1, after + _LIVES_AT_HORIZON + 1):
-        if lives_at(length):
-            return length
+def _next_length(length: int, lives_at: Optional[_LivesAt]) -> int:
+    """The set's next length after a length, which auto_bisc grows its
+    permutations to when a basis fails, and its checks reach: length + 1 for a
+    set of every length, and with lives_at the first of the 64 lengths after
+    it where lives_at holds, or a ValueError naming them."""
+    if lives_at is None:
+        return length + 1
+    for next_length in range(length + 1, length + _LIVES_AT_HORIZON + 1):
+        if lives_at(next_length):
+            return next_length
     raise ValueError(
-        "lives_at holds at no length from {} to {}".format(
-            after + 1, after + _LIVES_AT_HORIZON
+        "lives_at holds at none of the {} lengths from {} to {}".format(
+            _LIVES_AT_HORIZON, length + 1, length + _LIVES_AT_HORIZON
         )
     )
 
 
-def _past(length: int, lives_at: Optional[Callable[[int], object]]) -> int:
-    """The length after a length that auto_bisc grows its permutations to, and
-    checks a basis at: the next one, or with lives_at the set's next one."""
-    return length + 1 if lives_at is None else _next_length(length, lives_at)
+def _label_missing_lengths(
+    property_bitmaps: "PropertyBitmaps",
+    lengths: Iterable[int],
+    lives_at: Optional[_LivesAt],
+) -> bool:
+    """Label with the property, printing each, the lengths that auto_bisc's
+    checks newly reach and that have no labels, at the set's lengths alone.
+    With no property it prints that bitmaps are needed and returns False at the
+    first such length; else True, once each has labels."""
+    for length in lengths:
+        if length not in property_bitmaps.bitmaps and _lives(lives_at, length):
+            if property_bitmaps.prop is None:
+                print("You need to add bitmaps of longer permutations")
+                return False
+            print("Adding perms of length {}".format(length))
+            property_bitmaps.add_length(length)
+    return True
 
 
 def _at_lived_lengths(
     views: Mapping[int, Collection[Perm]],
-    lives_at: Optional[Callable[[int], object]],
+    lives_at: Optional[_LivesAt],
 ) -> Mapping[int, Collection[Perm]]:
     """The good or the bad permutations of each length, as bisc and auto_bisc
     read them: the views themselves, or with lives_at, none at the lengths
@@ -905,7 +944,7 @@ class _AtLivedLengths(Mapping[int, Collection[Perm]]):
     def __init__(
         self,
         views: Mapping[int, Collection[Perm]],
-        lives_at: Callable[[int], object],
+        lives_at: _LivesAt,
     ) -> None:
         self.views = views
         self.lives_at = lives_at

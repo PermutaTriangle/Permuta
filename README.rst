@@ -541,8 +541,9 @@ the other lengths a permutation is neither in the set nor out of it, and no
 pattern is needed to keep it out. Give ``bisc``, ``auto_bisc`` or
 ``run_clean_up`` the keyword ``lives_at``, a function of the length that is
 true at the set's lengths, with the set as a property or a ``PropertyBitmaps``.
-The property is then asked at the set's lengths alone, and
-``auto_bisc(is_identity_of_even_length, lives_at=even)`` finds 21 alone.
+The property is then asked at the set's lengths alone. Below, ``bisc`` learns
+21 alone among the patterns of length 2, and ``auto_bisc`` with the same
+``lives_at`` returns the basis 21.
 
 .. code-block:: python
 
