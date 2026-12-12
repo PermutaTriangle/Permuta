@@ -536,6 +536,23 @@ the permutations of length 10 take 454 KB as a bitmap, where they take 0.9 to
     >>> bisc(property_bitmaps, 3, 5)
     {3: {Perm((1, 2, 0)): [set()]}}
 
+A set may live only at some lengths, such as the identities of even length. At
+the other lengths a permutation is neither in the set nor out of it, and no
+pattern is needed to keep it out. Give ``bisc``, ``auto_bisc`` or
+``run_clean_up`` the keyword ``lives_at``, a function of the length that is
+true at the set's lengths, with the set as a property or a ``PropertyBitmaps``.
+The property is then asked at the set's lengths alone, and
+``auto_bisc(is_identity_of_even_length, lives_at=even)`` finds 21 alone.
+
+.. code-block:: python
+
+    >>> def is_identity_of_even_length(perm):
+    ...     return len(perm) % 2 == 0 and perm.is_increasing()
+    >>> def even(length):
+    ...     return length > 0 and length % 2 == 0
+    >>> bisc(is_identity_of_even_length, 2, 4, lives_at=even)[2]
+    {Perm((1, 0)): [set()]}
+
 License
 #######
 
