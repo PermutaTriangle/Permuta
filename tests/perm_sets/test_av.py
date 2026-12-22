@@ -138,6 +138,37 @@ def test_is_subclass():
     assert av1234_132.is_subclass(av1324_1423_12345)
 
 
+def test_is_subclass_against_brute_force():
+    seeded_random = random.Random(11)
+    by_length = [list(Perm.of_length(length)) for length in range(3, 6)]
+
+    def random_class():
+        patts = [
+            seeded_random.choice(seeded_random.choice(by_length))
+            for _ in range(seeded_random.randint(1, 4))
+        ]
+        return Av(patts)
+
+    answers = []
+    for _ in range(300):
+        first, second = random_class(), random_class()
+        expected = all(perm.avoids(*second.basis) for perm in first.up_to_length(6))
+        assert first.is_subclass(second) == expected
+        answers.append(expected)
+    assert any(answers) and not all(answers)
+
+
+def test_is_subclass_generates_no_permutations():
+    Av.clear_cache()
+    av1234 = Av.from_iterable((Perm((0, 1, 2, 3)),))
+    increasing, decreasing = Perm(range(8)), Perm(range(7, -1, -1))
+    for pattern, expected in ((increasing, True), (decreasing, False)):
+        assert av1234.is_subclass(Av([pattern])) == expected
+        assert av1234.is_subclass(Av([MeshPatt(pattern, [(0, 0)])])) == expected
+    # The class holds its level of length 0 alone, as when it was made
+    assert len(av1234.cache) == 1
+
+
 def test_is_subclass_of_a_mesh_class():
     av12 = Av.from_iterable((Perm((0, 1)),))
     # Av(12) holds 21, which contains the mesh pattern 21 with no box shaded

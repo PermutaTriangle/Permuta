@@ -139,6 +139,10 @@ class Av(AvBase):
         the pattern, whatever its shading. A class of mesh patterns can hold a
         permutation without its patterns, so this class cannot be one.
 
+        The two bases alone decide it, as a pattern is outside this class exactly
+        when it contains one from this class's basis. No permutations are generated,
+        so the other class's patterns can be long.
+
         Raises NotImplementedError: If this class's basis is a MeshBasis.
 
         Examples:
@@ -152,9 +156,7 @@ class Av(AvBase):
         """
         if isinstance(self.basis, MeshBasis):
             raise NotImplementedError(Av._BASIS_ONLY_MSG)
-        if isinstance(other.basis, MeshBasis):
-            return all(patt.pattern not in self for patt in other.basis)
-        return all(patt not in self for patt in other.basis)
+        return all(not patt.get_perm().avoids(*self.basis) for patt in other.basis)
 
     def _ensure_level(self, level_number: int) -> None:
         start = max(0, len(self.cache) - 2)
