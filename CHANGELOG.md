@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   whenever the other class had a basis of mesh patterns, and could answer True
   for a class of mesh patterns that held a permutation outside the other class,
   but was right for one with no box shaded against a classical class.
+- `Av.is_subclass` compares the two bases alone, so it is fast when the other class
+  has long patterns. Before, it generated the class's permutations up to the length
+  of the longest, over a billion for Av(1234) and a pattern of length 14.
 - Modernized GitHub Actions, dependency caching, and Black configuration.
 - `Av.first` goes on past a length where a class of mesh patterns has no
   permutation, as a longer length can have some, and stops at one where the
