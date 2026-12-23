@@ -229,9 +229,9 @@ def auto_bisc(
     prop of another kind a ValueError.
 
     The basis has as few of the patterns learned as can keep out the bad
-    permutations: of those bases, one with the shortest patterns and then the
-    fewest shaded boxes (see smallest_basis). It is returned in the form bisc
-    returns its patterns.
+    permutations. Of such bases it has the shortest patterns, by the sum of
+    their lengths, and then the fewest shaded boxes. It is returned in the form
+    bisc returns its patterns.
 
     Examples:
         >>> import contextlib

@@ -9,7 +9,7 @@ from itertools import chain, combinations
 
 import pytest
 
-from permuta.bisc import bisc, create_bisc_input, smallest_basis
+from permuta.bisc import bisc, create_bisc_input
 from permuta.bisc.basis_search import (
     _cheapest_choice,
     _cost,
@@ -18,6 +18,7 @@ from permuta.bisc.basis_search import (
     _members,
     _PatternTree,
     _reduced,
+    smallest_basis,
 )
 from permuta.bisc.bisc_subfunctions import (
     patterns_suffice_for_bad,

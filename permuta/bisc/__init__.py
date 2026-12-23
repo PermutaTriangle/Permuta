@@ -1,4 +1,3 @@
-from .basis_search import smallest_basis
 from .bisc import (
     PropertyBitmaps,
     auto_bisc,
@@ -27,5 +26,4 @@ __all__ = [
     "run_clean_up",
     "show_me",
     "show_me_basis",
-    "smallest_basis",
 ]
