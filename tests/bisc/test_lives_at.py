@@ -5,11 +5,11 @@ are never read; the permutations grow to the set's next length when a basis
 fails, and by one length when longer patterns are learned; each basis is
 checked up to 8 at least, and at one of the set's lengths past the permutations
 it is found with, which the property labels as the checks reach it, or else
-auto_bisc stops; the patterns learned again after a bad basis are checked there
-only if the next basis is bad too; the clean-up's bases start empty when the set
-does not live at its shortest patterns' length; and on two sets, lives_at true
-at every length answers and prints as no lives_at does. Without lives_at, the
-growth, the checks and the clean-up's start are as before."""
+auto_bisc stops; the patterns learned again for checks at a new length are
+checked there only if no basis of them holds; the clean-up's bases start empty
+when the set does not live at its shortest patterns' length; and on two sets,
+lives_at true at every length answers and prints as no lives_at does. Without
+lives_at, the growth, the checks and the clean-up's start are as before."""
 
 import contextlib
 import importlib
@@ -344,13 +344,52 @@ def test_too_few_patterns_left_grow_the_permutations_to_the_sets_next_length(
     monkeypatch,
 ):
     """The identities of even length, with every pattern left out at first: the
-    permutations they are learned from grow from length 4 to 6."""
+    permutations they are learned from grow from length 4 to 6. The checks stay at
+    length 8, and the patterns learned again are checked up to there at once."""
     learned = tracing_bisc(monkeypatch)
     leaving_all_out_once(monkeypatch)
+    record = []
+    failing_once(monkeypatch, BAD, 0, record)
     answer, printed = run(auto_bisc, identities_at(even), lives_at=even)
     assert answer == BASIS_21
     assert "Need to learn from longer perms" in printed
     assert learned == [(2, 4), (2, 6)]
+    assert record == [(BAD, 8)] * 3
+
+
+def test_without_lives_at_the_patterns_are_checked_at_a_new_length_at_once(
+    monkeypatch,
+):
+    """The increasing permutations, with one given in each round as a permutation
+    that the patterns left miss: those they are learned from grow from length 4 to
+    8, where the checks reach 9. The answers of the checks are given, and no length
+    past 8 is labeled."""
+    learned, checks = [], []
+    add_length = PropertyBitmaps.add_length
+
+    def add_length_up_to_8(self, length):
+        if length <= 8:
+            add_length(self, length)
+
+    def traced_bisc(A, m, n):
+        learned.append((m, n))
+        return bisc(A, m, n)
+
+    def ending_at_9(SG, L, B, stop_on_failure=False):
+        checks.append(L)
+        if L == 9:
+            raise Checked
+        return True, []
+
+    monkeypatch.setattr(PropertyBitmaps, "add_length", add_length_up_to_8)
+    monkeypatch.setattr(bisc_module, "bisc", traced_bisc)
+    monkeypatch.setattr(bisc_module, BAD, ending_at_9)
+    monkeypatch.setattr(bisc_module, "patterns_in_none", lambda SG, perms: SG)
+    monkeypatch.setattr(bisc_module, "first_avoider", lambda SG, perms: Perm((1, 0)))
+    with pytest.raises(Checked):
+        run(auto_bisc, Perm.is_increasing)
+    assert learned == [(2, 4), (2, 5), (2, 6), (2, 7), (2, 8)]
+    assert checks == [8, 8, 8, 8, 9]
 
 
 def test_the_checks_never_fall_after_a_bad_basis(monkeypatch):
@@ -517,7 +556,7 @@ def test_the_checks_reach_one_of_the_sets_lengths_past_the_permutations(
     "too_few_left, checks",
     [
         (False, [(BAD, 8), (BAD, 8), (BAD, 6), (BAD, 10)]),
-        (True, [(BAD, 8), (BAD, 10)]),
+        (True, [(BAD, 8), (BAD, 6), (BAD, 10)]),
     ],
     ids=["A bad basis was chosen", "Too few patterns left"],
 )
@@ -527,10 +566,10 @@ def test_the_sets_next_length_the_checks_reach_is_labeled(
     """The identities of the lengths 3, 6 and from 10 on, with the first basis
     made to fail, or every pattern left out at first: the permutations grow from
     length 4 to 6, and the checks from 8 to 10, the set's next length past 6. The
-    length 10, and not 9, is labeled before the first check up to 10, which ends
-    the run: of the next basis, whose patterns were checked up to 6, or of the
-    patterns. To ask the property at 10 would take too long, so its labels, the
-    first permutation alone good, are given."""
+    length 10, and not 9, is labeled before the first check up to 10, that of the
+    next basis, which ends the run: the patterns it is found among are checked up
+    to 6. To ask the property at 10 would take too long, so its labels, the first
+    permutation alone good, are given."""
 
     def lives_at(length):
         return length in (3, 6) or length >= 10
