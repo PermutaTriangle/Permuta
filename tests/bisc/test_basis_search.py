@@ -6,6 +6,7 @@ them; and which permutations contain a pattern, against Perm.contains, with the
 sanity checks made from that."""
 
 import contextlib
+import importlib
 import io
 import random
 from itertools import chain, combinations
@@ -44,6 +45,9 @@ from permuta.bisc.perm_properties import (
 )
 from permuta.patterns.meshpatt import MeshPatt
 from permuta.patterns.perm import Perm
+
+# The attribute bisc of the package permuta.bisc is the function
+bisc_module = importlib.import_module("permuta.bisc.bisc")
 
 
 def run(function, *args, **kwargs):
@@ -450,13 +454,20 @@ def steps_of_auto_bisc(prop):
     ]
 
 
+SHADED_132 = MeshPatt(
+    Perm((0, 2, 1)), [(0, 2), (0, 3), (1, 2), (1, 3), (2, 0), (2, 2), (3, 2)]
+)
+
+
+def avoids_shaded_132(perm):
+    return perm.avoids(SHADED_132)
+
+
 def test_auto_bisc_leaves_out_a_pattern_that_a_longer_member_contains():
     """Four patterns are learned from the permutations up to length 5, each a
     shaded 132, and two of them keep out every permutation they must. The one with
     fewer shaded boxes would be the basis, but it is in the member 153204."""
-    shading = [(0, 2), (0, 3), (1, 2), (1, 3), (2, 0), (2, 2), (3, 2)]
-    shaded_132 = MeshPatt(Perm((0, 2, 1)), shading)
-    basis, steps = steps_of_auto_bisc(lambda perm: perm.avoids(shaded_132))
+    basis, steps = steps_of_auto_bisc(avoids_shaded_132)
     assert steps == [
         "Learning patterns of length 2 using perms of length 4",
         "Need to learn longer patterns",
@@ -466,7 +477,21 @@ def test_auto_bisc_leaves_out_a_pattern_that_a_longer_member_contains():
     ((patt, (found,)),) = basis[3].items()
     assert not Perm((1, 5, 3, 2, 0, 4)).contains(MeshPatt(patt, found))
     for perm in chain.from_iterable(Perm.of_length(length) for length in range(8)):
-        assert perm.contains(MeshPatt(patt, found)) == perm.contains(shaded_132)
+        assert perm.contains(MeshPatt(patt, found)) == perm.contains(SHADED_132)
+
+
+def test_a_pattern_left_out_at_a_length_is_not_looked_for_at_the_next(monkeypatch):
+    """Of the four patterns above, the members of length 6 contain one, and those
+    of length 7 and 8 are searched for the other three."""
+    looked_for = []
+
+    def recorded(patterns, perms):
+        looked_for.append(sum(map(len, patterns[3].values())))
+        return patterns_in_none(patterns, perms)
+
+    monkeypatch.setattr(bisc_module, "patterns_in_none", recorded)
+    steps_of_auto_bisc(avoids_shaded_132)
+    assert looked_for == [4, 3, 3]
 
 
 def test_auto_bisc_learns_again_when_the_patterns_left_do_not_suffice():

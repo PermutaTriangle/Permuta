@@ -19,7 +19,7 @@ from math import factorial
 
 import pytest
 
-from permuta.bisc.basis_search import patterns_in_none
+from permuta.bisc.basis_search import first_avoider, patterns_in_none
 from permuta.bisc.bisc import PropertyBitmaps, auto_bisc, bisc
 from permuta.bisc.bisc_subfunctions import run_clean_up
 from permuta.bisc.perm_properties import smooth
@@ -408,24 +408,35 @@ def test_without_lives_at_the_patterns_are_checked_at_a_new_length_at_once(
     assert checks == [8, 8, 8, 8, 9]
 
 
-def test_a_permutation_that_the_patterns_left_miss_is_learned_from_at_once(
-    monkeypatch,
-):
+def test_after_a_bad_basis_the_patterns_left_must_suffice_for_the_next(monkeypatch):
     """The increasing permutations, with 01234567 given as one that the first basis
-    lets in. The patterns left do not keep it out either, though they keep out each
-    one up to length 5, so they are learned again, and not only chosen from."""
-    learned = []
+    lets in. The patterns left are checked on it, and on all of those up to length
+    5 that the next basis has to keep out. They do not keep out 01234567, so they
+    are learned again, and no basis is chosen among them."""
+    learned, checked = [], []
 
     def traced_bisc(A, m, n):
         learned.append((m, n))
         return bisc(A, m, n)
 
+    def recorded(patterns, perms):
+        checked.append(list(perms))
+        return first_avoider(patterns, checked[-1])
+
     monkeypatch.setattr(bisc_module, "bisc", traced_bisc)
+    monkeypatch.setattr(bisc_module, "first_avoider", recorded)
     failing_once(monkeypatch, BAD, 2, let_in=[Perm(range(8))])
     answer, printed = run(auto_bisc, Perm.is_increasing)
     assert answer == BASIS_21
     assert "!!!! The permutation 01234567 avoids the others !!!!" in printed
     assert learned == [(2, 4), (2, 5)]
+    not_increasing = [
+        perm
+        for length in range(6)
+        for perm in Perm.of_length(length)
+        if not perm.is_increasing()
+    ]
+    assert checked == [[Perm(range(8)), *not_increasing]]
 
 
 def test_the_checks_never_fall_after_a_bad_basis(monkeypatch):
