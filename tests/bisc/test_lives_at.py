@@ -384,6 +384,34 @@ def test_a_bad_basis_needing_bitmaps_the_property_bitmaps_lacks_ends_the_search(
     assert sorted(labels.bitmaps) == [3, 6]
 
 
+def test_patterns_that_miss_a_permutation_of_a_new_length_are_learned_again(
+    monkeypatch,
+):
+    """The avoiders of 210 at the lengths 3 and 6, and no permutation at 9 or
+    10, given as bitmaps with no property. The patterns learned from the length
+    3 suffice at 6, but the first basis fails there, so the checks must reach 9,
+    where 012345678 contains none of the patterns. Every choice among them
+    would fail, so they are learned again, and longer ones after them, until
+    the checks need the length 11."""
+
+    def member(perm):
+        return perm.avoids(Perm((2, 1, 0)))
+
+    bitmaps = {length: bitmap_of(length, member) for length in (3, 6)}
+    bitmaps.update({length: bytes(factorial(length) // 8) for length in (9, 10)})
+    learned = tracing_bisc(monkeypatch)
+    answer, printed = run(
+        auto_bisc,
+        PropertyBitmaps(bitmaps=bitmaps),
+        lives_at=lambda length: length in (3, 6) or length >= 9,
+    )
+    assert learned == [(2, 4), (3, 5), (3, 6), (4, 7), (5, 8), (6, 9)]
+    assert printed.count("A bad basis was chosen.") == 1
+    assert "!!!! The permutation 012345678 avoids the patterns !!!!" in printed
+    assert answer is None
+    assert printed.endswith("You need to add bitmaps of longer permutations\n")
+
+
 class Checked(Exception):
     """Raised in place of one of auto_bisc's checks, to end the run there."""
 
