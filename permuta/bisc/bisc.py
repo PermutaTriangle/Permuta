@@ -357,8 +357,18 @@ def auto_bisc(
             )
 
             # They are learned from the good permutations up to length n. A longer
-            # one may contain some of them, and a basis can have none of those
-            lasting = patterns_in_none(SG, _perms_up_to(L, A))
+            # one may contain some of them, and a basis can have none of those, so
+            # they are left out, a length at a time. When the others miss a bad
+            # permutation up to length n, which a basis is found with, no basis of
+            # them will do, and the longer lengths need no look
+            lasting, avoider = SG, None
+            for length in range(n + 1, L + 1):
+                before = lasting
+                lasting = patterns_in_none(before, A[length])
+                if lasting != before:
+                    avoider = first_avoider(lasting, _perms_up_to(n, B))
+                    if avoider is not None:
+                        break
             learned, left = _number_of_patterns(SG), _number_of_patterns(lasting)
             print(
                 "Patterns left out, as longer good perms contain them: {} of {}".format(
@@ -366,10 +376,6 @@ def auto_bisc(
                 )
             )
 
-            # Do the patterns left keep out every bad permutation up to length L? If
-            # a basis of them does, they do. So here they are checked on those up
-            # to length n, which it is found with, and on the rest if it fails
-            avoider = first_avoider(lasting, _perms_up_to(n, B))
             while avoider is None:
                 print("Looking for a smallest basis")
                 print("using perms of length {}".format(n))
@@ -384,10 +390,16 @@ def auto_bisc(
 
                 if not val:
                     print("A bad basis was chosen.")
-                    avoider = first_avoider(lasting, _perms_up_to(L, B))
+                    # The next one is found with longer permutations. The patterns
+                    # left must keep them out, and the one that this basis let in
+                    next_n = _next_length(n, lives_at)
+                    avoider = first_avoider(
+                        lasting,
+                        itertools.chain(avoiding_perms, _perms_up_to(next_n, B)),
+                    )
                     if avoider is not None:
                         break
-                    n = _next_length(n, lives_at)
+                    n = next_n
                     print("Increasing perm length to {}".format(n))
                     if lives_at is not None and L < _next_length(n, lives_at):
                         # The next basis is checked at one of the set's
