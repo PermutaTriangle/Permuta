@@ -3,10 +3,12 @@
 A basis keeps out a permutation that contains one of its patterns. So each bad
 permutation gives a list, the patterns it contains, and a basis is a choice of
 patterns with at least one from every list. smallest_basis makes the lists, with
-a tree of the patterns, and then looks for the best choice.
+a tree of the patterns, and then looks for the best choice. Before that,
+patterns_in_none leaves out the patterns that a good permutation contains, and
+first_avoider tells whether those left keep out every bad one.
 
-The patterns are numbered, the better first, and a set of them, such as a list,
-is an int whose bits are their numbers.
+The patterns are numbered, and a set of them, such as a list, is an int whose
+bits are their numbers.
 """
 
 from bisect import bisect
@@ -20,6 +22,50 @@ _Shading = Set[Tuple[int, int]]
 _Patterns = Dict[int, Dict[Perm, List[_Shading]]]
 # A mesh pattern's numbers: (length, that of its classical pattern, its shading's)
 _PatternNumber = Tuple[int, int, int]
+
+
+def patterns_in_none(patterns: _Patterns, perms: Iterable[Perm]) -> _Patterns:
+    """Return the patterns that none of the permutations contains.
+
+    The patterns are given and returned in the form bisc returns them.
+
+    Examples:
+        >>> SG = {2: {Perm((0, 1)): [{(1, 1)}, {(1, 0)}], Perm((1, 0)): [set()]}}
+        >>> patterns_in_none(SG, [Perm((0,)), Perm((0, 1, 2))])
+        {2: {Perm((1, 0)): [set()]}}
+        >>> patterns_in_none(SG, [Perm((0, 1)), Perm((1, 0))])
+        {}
+    """
+    mesh_patterns = _mesh_patterns(patterns)
+    tree = _PatternTree.of(mesh_patterns)
+    contained = 0
+    for perm in perms:
+        contained |= tree.patterns_in(perm)
+    in_none: _Patterns = {}
+    for number, (patt, shading) in enumerate(mesh_patterns):
+        if not contained >> number & 1:
+            in_none.setdefault(len(patt), {}).setdefault(patt, []).append(shading)
+    return in_none
+
+
+def first_avoider(patterns: _Patterns, perms: Iterable[Perm]) -> Optional[Perm]:
+    """Return the first permutation that contains none of the patterns, if any.
+
+    The patterns are given in the form bisc returns them.
+
+    Examples:
+        >>> SG = {2: {Perm((0, 1)): [{(1, 1)}]}}
+        >>> first_avoider(SG, [Perm((0, 1)), Perm((0, 2, 1)), Perm((1, 0))])
+        Perm((1, 0))
+        >>> first_avoider(SG, [Perm((0, 1)), Perm((0, 2, 1))]) is None
+        True
+    """
+    tree = _PatternTree.of(_mesh_patterns(patterns))
+    any_pattern = -1
+    return next(
+        (perm for perm in perms if not tree.patterns_in(perm, enough=any_pattern)),
+        None,
+    )
 
 
 def smallest_basis(
@@ -58,9 +104,7 @@ def smallest_basis(
     ordered = sorted(
         numbers, key=lambda number: (number[0], len(numbers[number][1]), number)
     )
-    tree = _PatternTree()
-    for bit_number, number in enumerate(ordered):
-        tree.add(*numbers[number], 1 << bit_number)
+    tree = _PatternTree.of(numbers[number] for number in ordered)
 
     # The cost of a basis, the sum of its patterns' costs, compares first their
     # number, then the sum of their lengths, then their number of shaded boxes:
@@ -76,6 +120,16 @@ def smallest_basis(
     return sorted(ordered[bit_number] for bit_number in _members(chosen)), numbers
 
 
+def _mesh_patterns(patterns: _Patterns) -> List[Tuple[Perm, _Shading]]:
+    """The patterns bisc returned, each as its classical pattern and shading."""
+    return [
+        (patt, shading)
+        for shadings_of in patterns.values()
+        for patt, shadings in shadings_of.items()
+        for shading in shadings
+    ]
+
+
 class _PatternTree:
     """The patterns to look for in a permutation, those that begin alike together.
 
@@ -89,6 +143,15 @@ class _PatternTree:
         self.children: Dict[int, "_PatternTree"] = {}
         self.shadings: List[Tuple[int, int]] = []
         self.ending = 0
+
+    @classmethod
+    def of(cls, mesh_patterns: Iterable[Tuple[Perm, _Shading]]) -> "_PatternTree":
+        """The tree of the patterns, whose numbers are their places in the order
+        given, from 0."""
+        tree = cls()
+        for number, (patt, shading) in enumerate(mesh_patterns):
+            tree.add(patt, shading, 1 << number)
+        return tree
 
     def add(self, patt: Perm, shading: Iterable[Tuple[int, int]], bit: int) -> None:
         """Add the mesh pattern of patt and shading, whose bit is given."""
