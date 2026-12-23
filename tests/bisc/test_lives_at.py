@@ -273,9 +273,10 @@ def tracing_bisc(monkeypatch):
     return learned
 
 
-def failing_once(monkeypatch, name, call, record=None):
+def failing_once(monkeypatch, name, call, record=None, let_in=()):
     """Make auto_bisc's check of that name fail at its call-th call alone
-    (never, for 0), and record each call's L as (name, L) in record."""
+    (never, for 0), with the permutations given as let in, and record each call's
+    L as (name, L) in record."""
     check = getattr(bisc_module, name)
     calls = []
 
@@ -284,7 +285,7 @@ def failing_once(monkeypatch, name, call, record=None):
         if record is not None:
             record.append((name, L))
         if len(calls) == call:
-            return False, []
+            return False, list(let_in)
         return check(SG, L, *args, **kwargs)
 
     monkeypatch.setattr(bisc_module, name, failing)
@@ -292,7 +293,8 @@ def failing_once(monkeypatch, name, call, record=None):
 
 def leaving_all_out_once(monkeypatch):
     """Make auto_bisc leave out every pattern it learned, the first time it
-    looks for those that longer permutations of the set contain."""
+    looks for those that longer permutations of the set contain. Return a list
+    with an entry for each time it looks, once for a length."""
     calls = []
 
     def leaving_out(patterns, perms):
@@ -300,6 +302,25 @@ def leaving_all_out_once(monkeypatch):
         return {} if len(calls) == 1 else patterns_in_none(patterns, perms)
 
     monkeypatch.setattr(bisc_module, "patterns_in_none", leaving_out)
+    return calls
+
+
+def labeling_up_to_8(monkeypatch):
+    """Make auto_bisc ask the property for the lengths up to 8 alone, as it takes
+    long past that. There the first permutation is labeled good and the others
+    bad, as for the identities. Return a list of the lengths labeled."""
+    labeled = []
+    add_length = PropertyBitmaps.add_length
+
+    def labeling(self, length):
+        labeled.append(length)
+        if length <= 8:
+            add_length(self, length)
+        else:
+            self._keep(length, bisc_module._new_indices(length, [0]), good_count=1)
+
+    monkeypatch.setattr(PropertyBitmaps, "add_length", labeling)
+    return labeled
 
 
 BAD = "patterns_suffice_for_bad"
@@ -344,10 +365,11 @@ def test_too_few_patterns_left_grow_the_permutations_to_the_sets_next_length(
     monkeypatch,
 ):
     """The identities of even length, with every pattern left out at first: the
-    permutations they are learned from grow from length 4 to 6. The checks stay at
-    length 8, and the patterns learned again are checked up to there at once."""
+    permutations they are learned from grow from length 4 to 6. That is seen at
+    length 5, and the lengths 6 to 8 are not looked at. The checks stay at length
+    8, and the patterns learned again are checked up to there at once."""
     learned = tracing_bisc(monkeypatch)
-    leaving_all_out_once(monkeypatch)
+    looks = leaving_all_out_once(monkeypatch)
     record = []
     failing_once(monkeypatch, BAD, 0, record)
     answer, printed = run(auto_bisc, identities_at(even), lives_at=even)
@@ -355,21 +377,16 @@ def test_too_few_patterns_left_grow_the_permutations_to_the_sets_next_length(
     assert "Need to learn from longer perms" in printed
     assert learned == [(2, 4), (2, 6)]
     assert record == [(BAD, 8)] * 3
+    assert len(looks) == len([5]) + len([7, 8])
 
 
 def test_without_lives_at_the_patterns_are_checked_at_a_new_length_at_once(
     monkeypatch,
 ):
-    """The increasing permutations, with one given in each round as a permutation
-    that the patterns left miss: those they are learned from grow from length 4 to
-    8, where the checks reach 9. The answers of the checks are given, and no length
-    past 8 is labeled."""
+    """The increasing permutations, with every pattern left out in each round: the
+    permutations they are learned from grow from length 4 to 8, where the checks
+    reach 9. The answers of the checks are given."""
     learned, checks = [], []
-    add_length = PropertyBitmaps.add_length
-
-    def add_length_up_to_8(self, length):
-        if length <= 8:
-            add_length(self, length)
 
     def traced_bisc(A, m, n):
         learned.append((m, n))
@@ -381,15 +398,34 @@ def test_without_lives_at_the_patterns_are_checked_at_a_new_length_at_once(
             raise Checked
         return True, []
 
-    monkeypatch.setattr(PropertyBitmaps, "add_length", add_length_up_to_8)
+    labeling_up_to_8(monkeypatch)
     monkeypatch.setattr(bisc_module, "bisc", traced_bisc)
     monkeypatch.setattr(bisc_module, BAD, ending_at_9)
-    monkeypatch.setattr(bisc_module, "patterns_in_none", lambda SG, perms: SG)
-    monkeypatch.setattr(bisc_module, "first_avoider", lambda SG, perms: Perm((1, 0)))
+    monkeypatch.setattr(bisc_module, "patterns_in_none", lambda SG, perms: {})
     with pytest.raises(Checked):
         run(auto_bisc, Perm.is_increasing)
     assert learned == [(2, 4), (2, 5), (2, 6), (2, 7), (2, 8)]
     assert checks == [8, 8, 8, 8, 9]
+
+
+def test_a_permutation_that_the_patterns_left_miss_is_learned_from_at_once(
+    monkeypatch,
+):
+    """The increasing permutations, with 01234567 given as one that the first basis
+    lets in. The patterns left do not keep it out either, though they keep out each
+    one up to length 5, so they are learned again, and not only chosen from."""
+    learned = []
+
+    def traced_bisc(A, m, n):
+        learned.append((m, n))
+        return bisc(A, m, n)
+
+    monkeypatch.setattr(bisc_module, "bisc", traced_bisc)
+    failing_once(monkeypatch, BAD, 2, let_in=[Perm(range(8))])
+    answer, printed = run(auto_bisc, Perm.is_increasing)
+    assert answer == BASIS_21
+    assert "!!!! The permutation 01234567 avoids the others !!!!" in printed
+    assert learned == [(2, 4), (2, 5)]
 
 
 def test_the_checks_never_fall_after_a_bad_basis(monkeypatch):
@@ -437,19 +473,14 @@ def test_the_patterns_are_checked_past_the_permutations_if_those_left_fail_there
     and up to 9 only when those left, whose basis failed there, miss a
     permutation of length 9. If all of them suffice, the permutations grow to the
     set's next length, 9, and if not, longer patterns are learned. The answers of
-    the checks are given, and no length past 8 is labeled."""
+    the checks are given."""
 
     def lives_at(length):
         return length in (3, 6) or length >= 9
 
     learned, checks = [], []
     answers = iter([True, False, True, False, suffice])
-    avoiders = iter([None, None, None, missed])
-    add_length = PropertyBitmaps.add_length
-
-    def add_length_up_to_8(self, length):
-        if length <= 8:
-            add_length(self, length)
+    avoiders = iter([None, missed])
 
     def bisc_twice(A, m, n=None, report=False, *, lives_at=None):
         learned.append((m, n))
@@ -461,7 +492,7 @@ def test_the_patterns_are_checked_past_the_permutations_if_those_left_fail_there
         checks.append(("a basis" if SG == BASIS_21 else "the patterns", L))
         return next(answers), []
 
-    monkeypatch.setattr(PropertyBitmaps, "add_length", add_length_up_to_8)
+    labeling_up_to_8(monkeypatch)
     monkeypatch.setattr(bisc_module, "bisc", bisc_twice)
     monkeypatch.setattr(bisc_module, BAD, answered_check)
     monkeypatch.setattr(bisc_module, "patterns_in_none", lambda SG, perms: SG)
@@ -568,21 +599,10 @@ def test_the_sets_next_length_the_checks_reach_is_labeled(
     length 4 to 6, and the checks from 8 to 10, the set's next length past 6. The
     length 10, and not 9, is labeled before the first check up to 10, that of the
     next basis, which ends the run: the patterns it is found among are checked up
-    to 6. To ask the property at 10 would take too long, so its labels, the first
-    permutation alone good, are given."""
+    to 6."""
 
     def lives_at(length):
         return length in (3, 6) or length >= 10
-
-    labeled = []
-    add_length = PropertyBitmaps.add_length
-
-    def recorded_add_length(self, length):
-        labeled.append(length)
-        if length <= 8:
-            add_length(self, length)
-        else:
-            self._keep(length, bisc_module._new_indices(length, [0]), good_count=1)
 
     check = bisc_module.patterns_suffice_for_bad
 
@@ -591,7 +611,7 @@ def test_the_sets_next_length_the_checks_reach_is_labeled(
             raise Checked
         return check(SG, L, B, stop_on_failure)
 
-    monkeypatch.setattr(PropertyBitmaps, "add_length", recorded_add_length)
+    labeled = labeling_up_to_8(monkeypatch)
     monkeypatch.setattr(bisc_module, BAD, ending_at_10)
     record = []
     failing_once(monkeypatch, BAD, 0 if too_few_left else 2, record)
