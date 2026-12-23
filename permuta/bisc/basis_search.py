@@ -17,7 +17,17 @@ bits are their numbers.
 from bisect import bisect
 from itertools import chain
 from math import inf
-from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import (
+    Collection,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 from permuta.patterns.perm import Perm
 
@@ -178,16 +188,17 @@ class _PatternTree:
     """The patterns to look for in a permutation, those that begin alike together.
 
     A node is reached by the first entries of a classical pattern. Its child
-    under rank adds an entry that is above exactly rank of them. Its shadings
-    are the patterns that end there, each the bit of a pattern with its shaded
-    boxes, and ending the bits of them all. The patterns that go on add at least
-    fewest_to_come entries.
+    under rank adds an entry that is above exactly rank of them. Its ending is
+    the set of the patterns that end there, and its not_shading has, for each
+    box, the set of those that do not shade it. Box (x, y) has the number
+    MeshPatt.rank gives it. The patterns that go on add at least fewest_to_come
+    entries.
     """
 
     def __init__(self) -> None:
         self.children: Dict[int, "_PatternTree"] = {}
-        self.shadings: List[Tuple[int, int]] = []
         self.ending = 0
+        self.not_shading: List[int] = []
         self.fewest_to_come: float = inf
 
     @classmethod
@@ -199,7 +210,7 @@ class _PatternTree:
             tree.add(patt, shading, 1 << number)
         return tree
 
-    def add(self, patt: Perm, shading: Iterable[Tuple[int, int]], bit: int) -> None:
+    def add(self, patt: Perm, shading: Collection[Tuple[int, int]], bit: int) -> None:
         """Add the mesh pattern of patt and shading, whose bit is given."""
         node = self
         for index, value in enumerate(patt):
@@ -207,10 +218,11 @@ class _PatternTree:
             rank = bisect(sorted(patt[:index]), value)
             node = node.children.setdefault(rank, _PatternTree())
         column_size = len(patt) + 1
-        shaded = 0
-        for x, y in shading:
-            shaded |= 1 << (x * column_size + y)
-        node.shadings.append((bit, shaded))
+        if not node.ending:
+            node.not_shading = [0] * column_size**2
+        for box in range(column_size**2):
+            if divmod(box, column_size) not in shading:
+                node.not_shading[box] |= bit
         node.ending |= bit
 
     def patterns_in(self, perm: Perm, enough: int = 0) -> int:
@@ -237,11 +249,9 @@ class _PatternTree:
         reached = [(self, (), ())]
         while reached:
             node, indices, values = reached.pop()
-            if node.ending & ~found:
-                filled = _filled_boxes(perm, indices, values)
-                for bit, shaded in node.shadings:
-                    if not shaded & filled:
-                        found |= bit
+            wanted = node.ending & ~found
+            if wanted:
+                found |= node.patterns_at(perm, indices, values, wanted)
                 if found & enough:
                     break
             if node.children:
@@ -253,25 +263,32 @@ class _PatternTree:
                         reached.append((child, indices + (index,), with_value))
         return found
 
-    def has_pattern_at(
-        self, perm: Perm, indices: Tuple[int, ...], values: Tuple[int, ...]
-    ) -> bool:
-        """Return whether a pattern that ends at this node occurs in perm at indices.
+    def patterns_at(
+        self, perm: Perm, indices: Tuple[int, ...], values: Tuple[int, ...], wanted: int
+    ) -> int:
+        """Return which of the wanted patterns occur in perm at indices.
 
-        values are the entries of perm there, in increasing order.
+        wanted is a set of patterns that end at this node, and values are the
+        entries of perm at indices, in increasing order. Every other entry lies
+        in a box, and the patterns that shade that box do not occur there.
 
         Examples:
-            >>> node = _PatternTree.of([(Perm((0,)), {(0, 0)})]).children[0]
-            >>> node.has_pattern_at(Perm((0, 1)), (0,), (0,))
-            True
-            >>> node.has_pattern_at(Perm((0, 1)), (1,), (1,))
-            False
+            >>> tree = _PatternTree.of([(Perm((0,)), {(0, 0)}), (Perm((0,)), {(1, 1)})])
+            >>> node = tree.children[0]
+            >>> bin(node.patterns_at(Perm((0, 1)), (0,), (0,), wanted=0b11))
+            '0b1'
+            >>> bin(node.patterns_at(Perm((0, 1)), (1,), (1,), wanted=0b11))
+            '0b10'
         """
-        filled = _filled_boxes(perm, indices, values)
-        for _, shaded in self.shadings:
-            if not shaded & filled:
-                return True
-        return False
+        first_box = start = 0
+        for end in (*indices, len(perm)):
+            for value in perm[start:end]:
+                wanted &= self.not_shading[first_box + bisect(values, value)]
+                if not wanted:
+                    return 0
+            first_box += len(indices) + 1
+            start = end + 1
+        return wanted
 
 
 def _entries_needed(perm: Perm, starts: List[List[_Start]]) -> Optional[int]:
@@ -291,7 +308,7 @@ def _entries_needed(perm: Perm, starts: List[List[_Start]]) -> Optional[int]:
         [[()], [(0,)], [(1,)]]
     """
     ((tree, _, _),) = starts[0]
-    if tree.shadings and tree.has_pattern_at(perm, (), ()):
+    if tree.ending and tree.patterns_at(perm, (), (), wanted=tree.ending):
         return 0
     for index in range(len(starts) - 1, len(perm)):
         value, entries_left = perm[index], len(perm) - index
@@ -305,32 +322,14 @@ def _entries_needed(perm: Perm, starts: List[List[_Start]]) -> Optional[int]:
                 continue
             with_index = indices + (index,)
             with_value = values[:rank] + (value,) + values[rank:]
-            if child.shadings and child.has_pattern_at(perm, with_index, with_value):
+            if child.ending and child.patterns_at(
+                perm, with_index, with_value, wanted=child.ending
+            ):
                 return index + 1
             if child.children:
                 longer.append((child, with_index, with_value))
         starts.append(longer)
     return None
-
-
-def _filled_boxes(perm: Perm, indices: Tuple[int, ...], values: Tuple[int, ...]) -> int:
-    """Return the boxes, around the entries of perm at indices, that hold others.
-
-    values are those entries' values in increasing order. Box (x, y) is bit
-    x * (len(indices) + 1) + y, as in MeshPatt.rank.
-
-    Examples:
-        >>> bin(_filled_boxes(Perm((2, 0, 1)), (0,), (2,)))
-        '0b100'
-    """
-    filled = 0
-    first_bit = start = 0
-    for end in (*indices, len(perm)):
-        for value in perm[start:end]:
-            filled |= 1 << (first_bit + bisect(values, value))
-        first_bit += len(indices) + 1
-        start = end + 1
-    return filled
 
 
 def _lists(tree: _PatternTree, bad_perms: Iterable[Perm]) -> Set[int]:
