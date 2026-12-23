@@ -151,21 +151,17 @@ def test_run_clean_up_does_not_read_the_bad_permutations_at_other_lengths():
 def test_a_basis_may_have_one_pattern_where_the_shortest_length_is_not_lived():
     """The identities of every length but 2: the shortest patterns learned are
     of length 2, 01 and 10, where the set does not live, so neither keeps out
-    a bad permutation of its own, and the first basis tried, of one pattern,
-    is 21."""
+    a bad permutation of its own, and the basis is one of them, 21."""
 
     def but_2(length):
         return length != 2
 
-    answer, printed = run(auto_bisc, identities_at(but_2), lives_at=but_2)
+    answer, _ = run(auto_bisc, identities_at(but_2), lives_at=but_2)
     assert answer == BASIS_21
     assert sorted(bisc(identities_at(but_2), 2, 4, lives_at=but_2)[2]) == [
         Perm((0, 1)),
         Perm((1, 0)),
     ]
-    tried = [line for line in printed.splitlines() if line.startswith("Trying")]
-    assert tried == ["Trying to find a basis with at most 1 patterns"]
-    assert "You need to allow larger bases" not in printed
 
 
 def test_a_set_with_none_of_its_lengths_in_the_sample_through_4():
@@ -505,15 +501,12 @@ def avoids_123_and_321(perm):
     return perm.avoids(Perm((0, 1, 2)), Perm((2, 1, 0)))
 
 
-def test_without_lives_at_the_first_basis_size_is_the_shortest_patterns_number():
+def test_without_lives_at_the_basis_keeps_out_each_of_the_shortest_patterns():
     """Av(123, 321): each of its two shortest patterns is a bad permutation that
-    only its own patterns keep out, so the first basis size tried is 2, as
-    before."""
+    only its own patterns keep out, so the basis has both."""
     answer, printed = run(auto_bisc, avoids_123_and_321)
-    tries = [line for line in printed.splitlines() if line.startswith("Trying")]
-    assert tries[0] == "Trying to find a basis with at most 2 patterns"
-    assert "You need to allow larger bases" not in printed
     assert answer == {3: {Perm((0, 1, 2)): [set()], Perm((2, 1, 0)): [set()]}}
+    assert "!!! Found a basis with 2 patts of length at most 3" in printed
 
 
 def test_without_lives_at_a_failing_basis_grows_n_by_one(monkeypatch):
@@ -565,22 +558,14 @@ def test_without_lives_at_the_checks_stay_for_the_round_after_bad_bases(monkeypa
 
 
 def test_a_function_standing_in_for_bisc_need_not_take_lives_at(monkeypatch):
-    """Without lives_at, auto_bisc calls bisc and run_clean_up as before, so a
-    function standing in for either, as one that traces it may, keeps working
-    with their old signatures."""
+    """Without lives_at, auto_bisc calls bisc as before, so a function standing
+    in for it, as one that traces it may, keeps working with its old signature."""
     old_bisc = bisc_module.bisc
-    old_run_clean_up = bisc_module.run_clean_up
 
     def bisc_with_its_old_signature(A, m, n=None, report=False):
         return old_bisc(A, m, n, report)
 
-    def run_clean_up_with_its_old_signature(SG, B, bm=None, M=None, limit_monitors=0):
-        return old_run_clean_up(SG, B, bm, M, limit_monitors)
-
     monkeypatch.setattr(bisc_module, "bisc", bisc_with_its_old_signature)
-    monkeypatch.setattr(
-        bisc_module, "run_clean_up", run_clean_up_with_its_old_signature
-    )
     assert run(auto_bisc, Perm.stack_sortable)[0] == {3: {Perm((1, 2, 0)): [set()]}}
 
 

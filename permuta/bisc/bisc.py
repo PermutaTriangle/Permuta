@@ -1,5 +1,6 @@
 import bisect
 import functools
+import itertools
 import json
 import os
 import types
@@ -21,13 +22,13 @@ from typing import (
     Union,
 )
 
+from permuta.bisc.basis_search import smallest_basis
 from permuta.bisc.bisc_subfunctions import (
     _lives,
     forb,
     mine,
     patterns_suffice_for_bad,
     patterns_suffice_for_good,
-    run_clean_up,
     show_me,
     show_me_basis,
     to_sg_format,
@@ -227,7 +228,10 @@ def auto_bisc(
     length. A lives_at that is not a function is a TypeError, and one with
     prop of another kind a ValueError.
 
-    The basis is returned in the form bisc returns its patterns.
+    The basis has as few of the patterns learned as can keep out the bad
+    permutations: of those bases, one with the shortest patterns and then the
+    fewest shaded boxes (see smallest_basis). It is returned in the form bisc
+    returns its patterns.
 
     Examples:
         >>> import contextlib
@@ -331,9 +335,8 @@ def auto_bisc(
     # length -> the good (A) and the bad (B) permutations of that length
     A = _at_lived_lengths(property_bitmaps.good, lives_at)
     B = _at_lived_lengths(property_bitmaps.bad, lives_at)
-    # bisc and run_clean_up are given lives_at only when there is one, so that
-    # a function standing in for either, as one that traces it may, need not
-    # take it otherwise
+    # bisc is given lives_at only when there is one, so that a function standing
+    # in for it, as one that traces it may, need not take it otherwise
     lives_at_keyword: Dict[str, Any] = (
         {} if lives_at is None else {"lives_at": lives_at}
     )
@@ -356,72 +359,54 @@ def auto_bisc(
                 "These patterns seem to suffice, I will now try to find a small basis"
             )
 
-            # Each classical pattern of the shortest length is a bad
-            # permutation that only its own patterns keep out, so a basis has
-            # a pattern for each, and the search starts at that many. At a
-            # length where the set does not live none is bad, so nothing
-            # bounds a basis from below, and the search starts at one pattern
-            shortest_length = min(SG.keys())
-            if _lives(lives_at, shortest_length):
-                ib = len(SG[shortest_length].keys())
-            else:
-                ib = 1
             while True:
-                print("Trying to find a basis with at most {} patterns".format(ib))
+                print("Looking for a smallest basis")
                 print("using perms of length {}".format(n))
-                bases, dict_numbs_to_patts = run_clean_up(
-                    SG, B, n, limit_monitors=ib, **lives_at_keyword
+                basis, dict_numbs_to_patts = smallest_basis(
+                    SG,
+                    itertools.chain.from_iterable(B[length] for length in range(n + 1)),
+                )
+                show_me_basis(basis, dict_numbs_to_patts)
+
+                sg: _Patterns = to_sg_format(basis, dict_numbs_to_patts)
+
+                val, avoiding_perms = patterns_suffice_for_bad(
+                    sg, L, B, stop_on_failure=True
                 )
 
-                if bases:
-                    basis = bases[0]
-                    show_me_basis(basis, dict_numbs_to_patts)
+                if not val:
+                    print("A bad basis was chosen.")
+                    n = _next_length(n, lives_at)
+                    print("Increasing perm length to {}".format(n))
+                    past_n = _next_length(n, lives_at)
+                    if lives_at is not None and L < past_n:
+                        # The next basis is checked at one of the set's
+                        # lengths past the permutations it is found with,
+                        # as each round's end makes sure. Without
+                        # lives_at L stays for the round, as before
+                        oldL, L = L, past_n
+                        if not _label_missing_lengths(
+                            property_bitmaps, range(oldL + 1, L + 1), lives_at
+                        ):
+                            return None
+                    continue
 
-                    sg: _Patterns = to_sg_format(basis, dict_numbs_to_patts)
+                val, containing_perms = patterns_suffice_for_good(
+                    sg, L, A, stop_on_failure=True
+                )
+                if not val:
+                    print("This is a bad basis. Need to learn from longer perms")
+                    n = _next_length(n, lives_at)
+                    break  # breaking out of the inner while-loop
 
-                    val, avoiding_perms = patterns_suffice_for_bad(
-                        sg, L, B, stop_on_failure=True
+                print(
+                    "!!! Found a basis with {} patts of length at most {}".format(
+                        len(basis), m
                     )
-
-                    if not val:
-                        print("A bad basis was chosen.")
-                        n = _next_length(n, lives_at)
-                        print("Increasing perm length to {}".format(n))
-                        past_n = _next_length(n, lives_at)
-                        if lives_at is not None and L < past_n:
-                            # The next basis is checked at one of the set's
-                            # lengths past the permutations it is found with,
-                            # as each round's end makes sure. Without
-                            # lives_at L stays for the round, as before
-                            oldL, L = L, past_n
-                            if not _label_missing_lengths(
-                                property_bitmaps, range(oldL + 1, L + 1), lives_at
-                            ):
-                                return None
-                        continue
-
-                    val, containing_perms = patterns_suffice_for_good(
-                        sg, L, A, stop_on_failure=True
-                    )
-                    if not val:
-                        print("This is a bad basis. Need to learn from longer perms")
-                        n = _next_length(n, lives_at)
-                        break  # breaking out of the inner while-loop
-
-                else:
-                    print("No bases found. Increasing number of patterns in basis")
-                    ib += 1
-                    val = False
-
-                if val:
-                    print(
-                        "!!! Found a basis with {} patts of length at most {}".format(
-                            ib, m
-                        )
-                    )
-                    print("!!! for the input using perms of length {}".format(n))
-                    print("Basis: ", sg)
-                    return sg
+                )
+                print("!!! for the input using perms of length {}".format(n))
+                print("Basis: ", sg)
+                return sg
 
         else:
             print("Need to learn longer patterns")

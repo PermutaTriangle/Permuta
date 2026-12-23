@@ -513,9 +513,23 @@ There is one basis of mesh patterns found, with 2 patterns
      | | | |
     <BLANKLINE>
 
-This is the output we were expecting. There are several other properties of
-permutations that can be imported from ``permuta.bisc.perm_properties``, such
-as ``smooth``, ``forest-like``, ``baxter``, ``simsun``, ``quick_sortable``, etc.
+This is the output we were expecting.
+
+``run_clean_up`` finds every basis, and can take very long when there are many
+patterns to choose from. ``smallest_basis`` finds a single one quickly: it has the
+fewest patterns, and of such bases the shortest patterns and then the fewest shaded
+boxes. It is given the permutations to keep out, and is what ``auto_bisc`` uses.
+
+.. code-block:: python
+
+    >>> bad_perms = [perm for length in B for perm in B[length]]
+    >>> basis, dict_numbs_to_patts = smallest_basis(SG, bad_perms)
+    >>> [dict_numbs_to_patts[number] for number in basis]
+    [(Perm((1, 2, 3, 0)), set()), (Perm((2, 1, 3, 0)), {(1, 4)})]
+
+There are several other properties of permutations that can be imported from
+``permuta.bisc.perm_properties``, such as ``smooth``, ``forest-like``, ``baxter``,
+``simsun``, ``quick_sortable``, etc.
 
 Both ``bisc`` and ``auto_bisc`` can accept input in the form of a property,
 a list of permutations (satisfying some property), or a ``PropertyBitmaps``.

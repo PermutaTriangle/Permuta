@@ -1,0 +1,348 @@
+"""The search for a smallest basis among the forbidden patterns bisc learned.
+
+A basis keeps out a permutation that contains one of its patterns. So each bad
+permutation gives a list, the patterns it contains, and a basis is a choice of
+patterns with at least one from every list. smallest_basis makes the lists, with
+a tree of the patterns, and then looks for the best choice.
+
+The patterns are numbered, the better first, and a set of them, such as a list,
+is an int whose bits are their numbers.
+"""
+
+from bisect import bisect
+from math import inf
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
+
+from permuta.patterns.perm import Perm
+
+_Shading = Set[Tuple[int, int]]
+# The forbidden patterns bisc returns: length -> {pattern: [shadings]}
+_Patterns = Dict[int, Dict[Perm, List[_Shading]]]
+# A mesh pattern's numbers: (length, that of its classical pattern, its shading's)
+_PatternNumber = Tuple[int, int, int]
+
+
+def smallest_basis(
+    patterns: _Patterns, bad_perms: Iterable[Perm]
+) -> Tuple[List[_PatternNumber], Dict[_PatternNumber, Tuple[Perm, _Shading]]]:
+    """Return a smallest basis of forbidden patterns that keeps out bad_perms.
+
+    A basis keeps out a permutation that contains one of its patterns. Of the
+    bases with the fewest patterns, the one returned has the shortest patterns,
+    by the sum of their lengths, and of those the fewest shaded boxes in all. A
+    bad permutation that contains none of the patterns is a ValueError.
+
+    The patterns are given in the form bisc returns them, and the basis is
+    returned as run_clean_up returns each of its bases: a sorted list of numbers
+    (length, pattern, shading), with the dictionary from each number to its
+    pattern and shading.
+
+    Examples:
+        >>> SG = {
+        ...     2: {Perm((0, 1)): [{(0, 0), (2, 2)}, {(0, 0)}]},
+        ...     3: {Perm((2, 1, 0)): [set()]},
+        ... }
+        >>> bad_perms = [Perm((0, 1)), Perm((1, 0, 2)), Perm((2, 1, 0))]
+        >>> basis, numbers = smallest_basis(SG, bad_perms)
+        >>> [numbers[number] for number in basis]
+        [(Perm((0, 1)), {(0, 0)}), (Perm((2, 1, 0)), set())]
+    """
+    numbers = {
+        (length, patt_number, shading_number): (patt, shading)
+        for length, shadings_of in patterns.items()
+        for patt_number, patt in enumerate(sorted(shadings_of))
+        for shading_number, shading in enumerate(sorted(shadings_of[patt], key=sorted))
+    }
+    # The better a pattern is, the lower its bit: the shorter ones first, then
+    # those with fewer boxes shaded
+    ordered = sorted(
+        numbers, key=lambda number: (number[0], len(numbers[number][1]), number)
+    )
+    tree = _PatternTree()
+    for bit_number, number in enumerate(ordered):
+        tree.add(*numbers[number], 1 << bit_number)
+
+    # The cost of a basis, the sum of its patterns' costs, compares first their
+    # number, then the sum of their lengths, then their number of shaded boxes:
+    # a unit of each is more than all the patterns have of the next
+    length_unit = 1 + sum(len(shading) for _, shading in numbers.values())
+    pattern_unit = length_unit * (1 + sum(length for length, _, _ in ordered))
+    costs = [
+        pattern_unit + length_unit * number[0] + len(numbers[number][1])
+        for number in ordered
+    ]
+    chosen = _cheapest_choice(_lists(tree, bad_perms), costs)
+    assert chosen is not None, "every list has a pattern, so there is a choice"
+    return sorted(ordered[bit_number] for bit_number in _members(chosen)), numbers
+
+
+class _PatternTree:
+    """The patterns to look for in a permutation, those that begin alike together.
+
+    A node is reached by the first entries of a classical pattern. Its child
+    under rank adds an entry that is above exactly rank of them. Its shadings
+    are the patterns that end there, each the bit of a pattern with its shaded
+    boxes, and ending the bits of them all.
+    """
+
+    def __init__(self) -> None:
+        self.children: Dict[int, "_PatternTree"] = {}
+        self.shadings: List[Tuple[int, int]] = []
+        self.ending = 0
+
+    def add(self, patt: Perm, shading: Iterable[Tuple[int, int]], bit: int) -> None:
+        """Add the mesh pattern of patt and shading, whose bit is given."""
+        node = self
+        for index, value in enumerate(patt):
+            rank = bisect(sorted(patt[:index]), value)
+            node = node.children.setdefault(rank, _PatternTree())
+        column_size = len(patt) + 1
+        shaded = sum(1 << (x * column_size + y) for x, y in shading)
+        node.shadings.append((bit, shaded))
+        node.ending |= bit
+
+    def patterns_in(self, perm: Perm, enough: int = 0) -> int:
+        """Return the set of the tree's patterns that perm contains.
+
+        The search ends at the first pattern found that is in the set enough.
+
+        Examples:
+            >>> tree = _PatternTree()
+            >>> tree.add(Perm((0, 1)), set(), 1)
+            >>> tree.add(Perm((0, 1)), {(1, 0)}, 2)
+            >>> tree.add(Perm((1, 0)), set(), 4)
+            >>> bin(tree.patterns_in(Perm((1, 0, 2))))
+            '0b111'
+            >>> bin(tree.patterns_in(Perm((1, 2, 0))))
+            '0b111'
+            >>> bin(tree.patterns_in(Perm((0, 1, 2)), enough=1))
+            '0b11'
+        """
+        found = 0
+        # Each node reached, with the indices of the entries of perm that lead
+        # to it, and their values in increasing order
+        reached: List[Tuple[_PatternTree, Tuple[int, ...], Tuple[int, ...]]]
+        reached = [(self, (), ())]
+        while reached:
+            node, indices, values = reached.pop()
+            if node.ending & ~found:
+                filled = _filled_boxes(perm, indices, values)
+                for bit, shaded in node.shadings:
+                    if not shaded & filled:
+                        found |= bit
+                if found & enough:
+                    break
+            if node.children:
+                for index in range(indices[-1] + 1 if indices else 0, len(perm)):
+                    rank = bisect(values, perm[index])
+                    child = node.children.get(rank)
+                    if child is not None:
+                        with_value = values[:rank] + (perm[index],) + values[rank:]
+                        reached.append((child, indices + (index,), with_value))
+        return found
+
+
+def _filled_boxes(perm: Perm, indices: Tuple[int, ...], values: Tuple[int, ...]) -> int:
+    """Return the boxes, around the entries of perm at indices, that hold others.
+
+    values are those entries' values in increasing order. Box (x, y) is bit
+    x * (len(indices) + 1) + y.
+
+    Examples:
+        >>> bin(_filled_boxes(Perm((2, 0, 1)), (0,), (2,)))
+        '0b100'
+    """
+    filled = 0
+    first_bit = start = 0
+    for end in (*indices, len(perm)):
+        for value in perm[start:end]:
+            filled |= 1 << (first_bit + bisect(values, value))
+        first_bit += len(indices) + 1
+        start = end + 1
+    return filled
+
+
+def _lists(tree: _PatternTree, bad_perms: Iterable[Perm]) -> Set[int]:
+    """Return the lists a basis must choose from, those of the bad permutations.
+
+    A list of one pattern forces it into every basis, so the later permutations
+    that contain a forced pattern need no list.
+
+    Examples:
+        >>> tree = _PatternTree()
+        >>> tree.add(Perm((0, 1)), set(), 1)
+        >>> tree.add(Perm((1, 0)), set(), 2)
+        >>> _lists(tree, [Perm((0, 1)), Perm((0, 2, 1)), Perm((1, 0))])
+        {1, 2}
+    """
+    lists: Set[int] = set()
+    forced = 0
+    for perm in bad_perms:
+        contained = tree.patterns_in(perm, enough=forced)
+        if contained & forced:
+            continue
+        if not contained:
+            raise ValueError(f"{perm} contains none of the patterns")
+        lists.add(contained)
+        if contained.bit_count() == 1:
+            forced |= contained
+    return lists
+
+
+def _members(patterns: int) -> Iterator[int]:
+    """The numbers of the patterns in a set, in increasing order."""
+    while patterns:
+        lowest_bit = patterns & -patterns
+        yield lowest_bit.bit_length() - 1
+        patterns ^= lowest_bit
+
+
+def _cost(patterns: int, costs: Sequence[int]) -> int:
+    """The cost of a set of patterns: the sum of theirs."""
+    return sum(costs[number] for number in _members(patterns))
+
+
+def _cheapest_choice(
+    lists: Iterable[int], costs: Sequence[int], limit: float = inf
+) -> Optional[int]:
+    """Return the cheapest set of patterns with at least one from every list.
+
+    costs are the patterns' costs, each positive, the cheapest first. The answer
+    is None when no choice costs less than limit.
+
+    Each pattern of a shortest list is tried in turn, the one in most lists
+    first, and the lists it is not in are solved in the same way. The patterns
+    tried before are then left out, as every choice with one of them has been
+    seen. A lower bound on the cost ends most branches at once.
+
+    Examples:
+        >>> _cheapest_choice([0b011, 0b110, 0b101], [1, 1, 1])
+        3
+        >>> _cheapest_choice([0b011, 0b110], [2, 3, 3])
+        2
+        >>> _cheapest_choice([0b011, 0b110], [2, 3, 3], limit=3) is None
+        True
+    """
+    chosen = 0
+    while True:
+        left, forced = _reduced(lists, costs)
+        chosen |= forced
+        limit -= _cost(forced, costs)
+        bound, unspent = _lower_bound(left, costs)
+        if bound >= limit:
+            return None
+        # A choice with a pattern in it costs at least the bound and what is
+        # unspent of the pattern's cost, so a pattern can be too dear. No list
+        # is emptied: each has a pattern with nothing unspent
+        too_dear = sum(
+            1 << number for number, cost in unspent.items() if bound + cost >= limit
+        )
+        if not too_dear:
+            break
+        lists = [patterns & ~too_dear for patterns in left]
+    if not left:
+        return chosen
+    lists_with = {
+        number: sum(patterns >> number & 1 for patterns in left)
+        for number in _members(left[0])
+    }
+    best = None
+    tried = 0
+    for number in sorted(lists_with, key=lambda number: (-lists_with[number], number)):
+        rest = [patterns & ~tried for patterns in left if not patterns >> number & 1]
+        if not all(rest):
+            # A list with none but patterns tried: every choice has one of them
+            break
+        found = _cheapest_choice(rest, costs, limit - costs[number])
+        if found is not None:
+            best = found | 1 << number
+            limit = _cost(best, costs)
+        tried |= 1 << number
+    return None if best is None else best | chosen
+
+
+def _reduced(lists: Iterable[int], costs: Sequence[int]) -> Tuple[List[int], int]:
+    """Return what is left to choose from, shortest lists first, and the forced.
+
+    Some cheapest choice is one from the lists returned, together with the
+    patterns forced. A list that holds another is left out. A list of one
+    pattern forces it, which settles every list it is in. A pattern is dropped
+    when another, no dearer, is in all of its lists.
+
+    Examples:
+        >>> _reduced([0b0011, 0b0111, 0b1000], [1, 1, 1, 1])
+        ([], 9)
+        >>> _reduced([0b011, 0b110, 0b101], [1, 1, 1])
+        ([3, 5, 6], 0)
+    """
+    chosen = 0
+    while True:
+        left = _minimal(lists)
+        forced = sum(patterns for patterns in left if patterns.bit_count() == 1)
+        if forced:
+            chosen |= forced
+            lists = [patterns for patterns in left if not patterns & forced]
+            continue
+        # A pattern -> the patterns that are in all of its lists, itself too
+        in_all_lists_of: Dict[int, int] = {}
+        for patterns in left:
+            for number in _members(patterns):
+                in_all_lists_of[number] = in_all_lists_of.get(number, -1) & patterns
+        dropped = 0
+        for number in sorted(in_all_lists_of, reverse=True):
+            others = in_all_lists_of[number] & ~dropped & ~(1 << number)
+            # The least number is the cheapest
+            if others and costs[next(_members(others))] <= costs[number]:
+                dropped |= 1 << number
+        if not dropped:
+            return left, chosen
+        lists = [patterns & ~dropped for patterns in left]
+
+
+def _minimal(lists: Iterable[int]) -> List[int]:
+    """Return the lists that hold no other, the shortest first.
+
+    Examples:
+        >>> _minimal([0b111, 0b011, 0b100, 0b011])
+        [4, 3]
+    """
+    minimal: List[int] = []
+    # The number of a pattern -> the minimal lists found whose least it is
+    with_least: Dict[int, List[int]] = {}
+    least_ones = 0
+    for patterns in sorted(set(lists), key=lambda bits: (bits.bit_count(), bits)):
+        if not any(
+            shorter & patterns == shorter
+            for number in _members(patterns & least_ones)
+            for shorter in with_least[number]
+        ):
+            minimal.append(patterns)
+            least = next(_members(patterns))
+            with_least.setdefault(least, []).append(patterns)
+            least_ones |= 1 << least
+    return minimal
+
+
+def _lower_bound(
+    lists: Iterable[int], costs: Sequence[int]
+) -> Tuple[int, Dict[int, int]]:
+    """Return a cost that no choice from the lists is below, and what is unspent.
+
+    Each list in turn is given what is unspent of its cheapest pattern's cost,
+    and all of its patterns spend that much. So a pattern gives the lists it is
+    in at most its cost, and a choice, which has a pattern from every list,
+    costs at least what all the lists are given.
+
+    Examples:
+        >>> _lower_bound([0b011, 0b110, 0b1000], [2, 3, 3, 4])
+        (7, {0: 0, 1: 0, 2: 2, 3: 0})
+    """
+    unspent: Dict[int, int] = {}
+    bound = 0
+    for patterns in lists:
+        members = list(_members(patterns))
+        given = min(unspent.get(number, costs[number]) for number in members)
+        bound += given
+        for number in members:
+            unspent[number] = unspent.get(number, costs[number]) - given
+    return bound, unspent

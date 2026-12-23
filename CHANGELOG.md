@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   least. A `lives_at` that is not a function raises a `TypeError`, and one given
   with a list, a tuple of dictionaries, a stored set's name or a Mapping a
   `ValueError`, as does a set with no length within 64 past those permutations.
+- `smallest_basis` in `permuta.bisc`: a basis with the fewest patterns among those
+  `bisc` learned, given the permutations it must keep out. Where several bases have
+  as few, it is one with the shortest patterns, and of those one with the fewest
+  shaded boxes. It can find a basis of tens of patterns in seconds, which is out of
+  reach for `run_clean_up`, as that finds every basis.
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
 
 ### Changed
@@ -46,6 +51,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   key of another length, and for a `Perm` given whose values are not those of a
   permutation of its length, such as one written from 1.
 - `bisc` accepts any mapping of lengths to permutations, not only a `dict`.
+- `auto_bisc` chooses its basis with `smallest_basis`, no longer by calling
+  `run_clean_up` with one more pattern at a time, and is much faster where the basis
+  has many patterns. The basis is as small as before, but it can be another one of
+  that size, with shorter patterns or fewer shaded boxes. The lines it prints about
+  the search are new.
 
 ### Fixed
 - Supply the dependencies of PyPy's bundled cffi and HPy packages in tox.
