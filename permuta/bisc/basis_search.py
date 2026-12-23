@@ -20,8 +20,9 @@ from permuta.patterns.perm import Perm
 _Shading = Set[Tuple[int, int]]
 # The forbidden patterns bisc returns: length -> {pattern: [shadings]}
 _Patterns = Dict[int, Dict[Perm, List[_Shading]]]
-# A mesh pattern's numbers: (length, that of its classical pattern, its shading's)
-_PatternNumber = Tuple[int, int, int]
+# A mesh pattern as run_clean_up names it: its length, the place of its classical
+# pattern among those of that length, and of its shading among the pattern's
+_Triple = Tuple[int, int, int]
 
 
 def patterns_in_none(patterns: _Patterns, perms: Iterable[Perm]) -> _Patterns:
@@ -70,7 +71,7 @@ def first_avoider(patterns: _Patterns, perms: Iterable[Perm]) -> Optional[Perm]:
 
 def smallest_basis(
     patterns: _Patterns, bad_perms: Iterable[Perm]
-) -> Tuple[List[_PatternNumber], Dict[_PatternNumber, Tuple[Perm, _Shading]]]:
+) -> Tuple[List[_Triple], Dict[_Triple, Tuple[Perm, _Shading]]]:
     """Return a smallest basis of forbidden patterns that keeps out bad_perms.
 
     A basis keeps out a permutation that contains one of its patterns. Of the
@@ -79,8 +80,8 @@ def smallest_basis(
     bad permutation that contains none of the patterns is a ValueError.
 
     The patterns are given in the form bisc returns them, and the basis is
-    returned as run_clean_up returns each of its bases: a sorted list of numbers
-    (length, pattern, shading), with the dictionary from each number to its
+    returned as run_clean_up returns each of its bases: a sorted list of triples
+    (length, pattern, shading), with the dictionary from each triple to its
     pattern and shading.
 
     Examples:
@@ -89,35 +90,36 @@ def smallest_basis(
         ...     3: {Perm((2, 1, 0)): [set()]},
         ... }
         >>> bad_perms = [Perm((0, 1)), Perm((1, 0, 2)), Perm((2, 1, 0))]
-        >>> basis, numbers = smallest_basis(SG, bad_perms)
-        >>> [numbers[number] for number in basis]
+        >>> basis, mesh_patterns = smallest_basis(SG, bad_perms)
+        >>> [mesh_patterns[triple] for triple in basis]
         [(Perm((0, 1)), {(0, 0)}), (Perm((2, 1, 0)), set())]
     """
-    numbers = {
-        (length, patt_number, shading_number): (patt, shading)
+    mesh_patterns = {
+        (length, patt_place, shading_place): (patt, shading)
         for length, shadings_of in patterns.items()
-        for patt_number, patt in enumerate(sorted(shadings_of))
-        for shading_number, shading in enumerate(sorted(shadings_of[patt], key=sorted))
+        for patt_place, patt in enumerate(sorted(shadings_of))
+        for shading_place, shading in enumerate(sorted(shadings_of[patt], key=sorted))
     }
-    # The better a pattern is, the lower its bit: the shorter ones first, then
+    # The better a pattern is, the lower its number: the shorter ones first, then
     # those with fewer boxes shaded
     ordered = sorted(
-        numbers, key=lambda number: (number[0], len(numbers[number][1]), number)
+        mesh_patterns,
+        key=lambda triple: (triple[0], len(mesh_patterns[triple][1]), triple),
     )
-    tree = _PatternTree.of(numbers[number] for number in ordered)
+    tree = _PatternTree.of(mesh_patterns[triple] for triple in ordered)
 
     # The cost of a basis, the sum of its patterns' costs, compares first their
     # number, then the sum of their lengths, then their number of shaded boxes:
     # a unit of each is more than all the patterns have of the next
-    length_unit = 1 + sum(len(shading) for _, shading in numbers.values())
+    length_unit = 1 + sum(len(shading) for _, shading in mesh_patterns.values())
     pattern_unit = length_unit * (1 + sum(length for length, _, _ in ordered))
     costs = [
-        pattern_unit + length_unit * number[0] + len(numbers[number][1])
-        for number in ordered
+        pattern_unit + length_unit * triple[0] + len(mesh_patterns[triple][1])
+        for triple in ordered
     ]
     chosen = _cheapest_choice(_lists(tree, bad_perms), costs)
     assert chosen is not None, "every list has a pattern, so there is a choice"
-    return sorted(ordered[bit_number] for bit_number in _members(chosen)), numbers
+    return sorted(ordered[number] for number in _members(chosen)), mesh_patterns
 
 
 def _mesh_patterns(patterns: _Patterns) -> List[Tuple[Perm, _Shading]]:
@@ -209,7 +211,7 @@ def _filled_boxes(perm: Perm, indices: Tuple[int, ...], values: Tuple[int, ...])
     """Return the boxes, around the entries of perm at indices, that hold others.
 
     values are those entries' values in increasing order. Box (x, y) is bit
-    x * (len(indices) + 1) + y.
+    x * (len(indices) + 1) + y, as in MeshPatt.rank.
 
     Examples:
         >>> bin(_filled_boxes(Perm((2, 0, 1)), (0,), (2,)))
@@ -252,17 +254,17 @@ def _lists(tree: _PatternTree, bad_perms: Iterable[Perm]) -> Set[int]:
     return lists
 
 
-def _members(patterns: int) -> Iterator[int]:
+def _members(pattern_set: int) -> Iterator[int]:
     """The numbers of the patterns in a set, in increasing order."""
-    while patterns:
-        lowest_bit = patterns & -patterns
+    while pattern_set:
+        lowest_bit = pattern_set & -pattern_set
         yield lowest_bit.bit_length() - 1
-        patterns ^= lowest_bit
+        pattern_set ^= lowest_bit
 
 
-def _cost(patterns: int, costs: Sequence[int]) -> int:
+def _cost(pattern_set: int, costs: Sequence[int]) -> int:
     """The cost of a set of patterns: the sum of theirs."""
-    return sum(costs[number] for number in _members(patterns))
+    return sum(costs[number] for number in _members(pattern_set))
 
 
 def _cheapest_choice(
@@ -302,20 +304,23 @@ def _cheapest_choice(
         )
         if not too_dear:
             break
-        lists = [patterns & ~too_dear for patterns in left]
+        lists = [pattern_set & ~too_dear for pattern_set in left]
     if not left:
         return chosen
     lists_with = {
-        number: sum(patterns >> number & 1 for patterns in left)
+        number: sum(pattern_set >> number & 1 for pattern_set in left)
         for number in _members(left[0])
     }
     best = None
     tried = 0
     for number in sorted(lists_with, key=lambda number: (-lists_with[number], number)):
-        rest = [patterns & ~tried for patterns in left if not patterns >> number & 1]
-        if not all(rest):
-            # A list with none but patterns tried: every choice has one of them
-            break
+        # No list is emptied: one with tried patterns alone would be a part of
+        # left[0], and _reduced leaves no list that holds another
+        rest = [
+            pattern_set & ~tried
+            for pattern_set in left
+            if not pattern_set >> number & 1
+        ]
         found = _cheapest_choice(rest, costs, limit - costs[number])
         if found is not None:
             best = found | 1 << number
@@ -341,16 +346,18 @@ def _reduced(lists: Iterable[int], costs: Sequence[int]) -> Tuple[List[int], int
     chosen = 0
     while True:
         left = _minimal(lists)
-        forced = sum(patterns for patterns in left if patterns.bit_count() == 1)
+        forced = sum(
+            pattern_set for pattern_set in left if pattern_set.bit_count() == 1
+        )
         if forced:
             chosen |= forced
-            lists = [patterns for patterns in left if not patterns & forced]
+            lists = [pattern_set for pattern_set in left if not pattern_set & forced]
             continue
         # A pattern -> the patterns that are in all of its lists, itself too
         in_all_lists_of: Dict[int, int] = {}
-        for patterns in left:
-            for number in _members(patterns):
-                in_all_lists_of[number] = in_all_lists_of.get(number, -1) & patterns
+        for pattern_set in left:
+            for number in _members(pattern_set):
+                in_all_lists_of[number] = in_all_lists_of.get(number, -1) & pattern_set
         dropped = 0
         for number in sorted(in_all_lists_of, reverse=True):
             others = in_all_lists_of[number] & ~dropped & ~(1 << number)
@@ -359,7 +366,7 @@ def _reduced(lists: Iterable[int], costs: Sequence[int]) -> Tuple[List[int], int
                 dropped |= 1 << number
         if not dropped:
             return left, chosen
-        lists = [patterns & ~dropped for patterns in left]
+        lists = [pattern_set & ~dropped for pattern_set in left]
 
 
 def _minimal(lists: Iterable[int]) -> List[int]:
@@ -373,15 +380,15 @@ def _minimal(lists: Iterable[int]) -> List[int]:
     # The number of a pattern -> the minimal lists found whose least it is
     with_least: Dict[int, List[int]] = {}
     least_ones = 0
-    for patterns in sorted(set(lists), key=lambda bits: (bits.bit_count(), bits)):
+    for pattern_set in sorted(set(lists), key=lambda bits: (bits.bit_count(), bits)):
         if not any(
-            shorter & patterns == shorter
-            for number in _members(patterns & least_ones)
+            shorter & pattern_set == shorter
+            for number in _members(pattern_set & least_ones)
             for shorter in with_least[number]
         ):
-            minimal.append(patterns)
-            least = next(_members(patterns))
-            with_least.setdefault(least, []).append(patterns)
+            minimal.append(pattern_set)
+            least = next(_members(pattern_set))
+            with_least.setdefault(least, []).append(pattern_set)
             least_ones |= 1 << least
     return minimal
 
@@ -391,7 +398,7 @@ def _lower_bound(
 ) -> Tuple[int, Dict[int, int]]:
     """Return a cost that no choice from the lists is below, and what is unspent.
 
-    Each list in turn is given what is unspent of its cheapest pattern's cost,
+    Each list in turn is given the least that is unspent of its patterns' costs,
     and all of its patterns spend that much. So a pattern gives the lists it is
     in at most its cost, and a choice, which has a pattern from every list,
     costs at least what all the lists are given.
@@ -402,8 +409,8 @@ def _lower_bound(
     """
     unspent: Dict[int, int] = {}
     bound = 0
-    for patterns in lists:
-        members = list(_members(patterns))
+    for pattern_set in lists:
+        members = list(_members(pattern_set))
         given = min(unspent.get(number, costs[number]) for number in members)
         bound += given
         for number in members:
