@@ -342,17 +342,13 @@ def auto_bisc(
         {} if lives_at is None else {"lives_at": lives_at}
     )
 
-    after_bad_basis = False
+    # The length that the learned patterns are checked up to, set for each round
+    checked_to = L
     while True:
         print("Learning patterns of length {} using perms of length {}".format(m, n))
         SG = bisc(property_bitmaps, m, n, **lives_at_keyword)
         show_me(SG, more=True)
 
-        # The patterns learned again after a bad basis are checked up to n, which
-        # the search for the next basis needs, and up to L only if no basis of them
-        # holds there: to check them all takes much longer than to check a basis
-        checked_to = n if after_bad_basis else L
-        after_bad_basis = False
         suffice = SG != {} and _learned_patterns_suffice(SG, checked_to, B)
 
         if suffice:
@@ -399,7 +395,6 @@ def auto_bisc(
                         # reaches it at the round's end, and as the patterns
                         # may not suffice there, they are learned again.
                         # Without lives_at L stays for the round, as before
-                        after_bad_basis = True
                         break
                     continue
 
@@ -456,6 +451,13 @@ def auto_bisc(
                     return None
                 property_bitmaps = _from_good_and_bad(*stored_set)
                 A, B = property_bitmaps.good, property_bitmaps.bad
+
+        # With lives_at, when patterns of the same length are learned again and the
+        # checks reach a new length, the patterns are checked up to n, which the
+        # search for the next basis needs, and up to L only if no basis of them
+        # holds there: to check them all takes much longer than to check a basis
+        waits = lives_at is not None and suffice and oldL < L
+        checked_to = n if waits else L
 
 
 def _bitmap_size(length: int) -> int:
