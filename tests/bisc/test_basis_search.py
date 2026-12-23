@@ -1,8 +1,9 @@
 """Tests of the search for a smallest basis: the patterns the tree finds in a
 permutation, against Perm.contains; the cheapest choice from lists, against every
-choice; a basis, against all those there are, or that run_clean_up finds; and the
+choice; a basis, against all those there are, or that run_clean_up finds; the
 patterns left out before the search, as a longer permutation of the set contains
-them."""
+them; and which permutations contain a pattern, against Perm.contains, with the
+sanity checks made from that."""
 
 import contextlib
 import io
@@ -11,7 +12,7 @@ from itertools import chain, combinations
 
 import pytest
 
-from permuta.bisc import auto_bisc, bisc, create_bisc_input
+from permuta.bisc import auto_bisc, basis_search, bisc, create_bisc_input
 from permuta.bisc.basis_search import (
     _cheapest_choice,
     _cost,
@@ -20,12 +21,14 @@ from permuta.bisc.basis_search import (
     _members,
     _PatternTree,
     _reduced,
+    containment,
     first_avoider,
     patterns_in_none,
     smallest_basis,
 )
 from permuta.bisc.bisc_subfunctions import (
     patterns_suffice_for_bad,
+    patterns_suffice_for_good,
     run_clean_up,
     to_sg_format,
 )
@@ -300,6 +303,106 @@ def test_the_patterns_in_none_and_the_first_avoider_of_random_permutations():
             if perm.avoids(*(MeshPatt(*patt) for patt in patterns))
         ]
         assert first_avoider(SG, perms) == (avoiders[0] if avoiders else None)
+
+
+def test_containment_of_permutations_in_order_and_in_none():
+    """In lexicographic order, most of what a permutation shows is kept from the one
+    before it. In a random order, with some of them given twice, little is."""
+    rng = random.Random(6)
+    in_order = list(chain.from_iterable(Perm.of_length(length) for length in range(6)))
+    for _ in range(150):
+        SG = {}
+        for length in rng.choices((0, 1, 2, 3, 3, 4, 5), k=rng.randint(1, 4)):
+            patt, shading = random_mesh_pattern(rng, length)
+            SG.setdefault(length, {}).setdefault(patt, []).append(shading)
+        patterns = [
+            MeshPatt(patt, shading)
+            for shadings_of in SG.values()
+            for patt, shadings in shadings_of.items()
+            for shading in shadings
+        ]
+        contains = {perm: not perm.avoids(*patterns) for perm in in_order}
+        for perms in (in_order, rng.choices(in_order, k=200)):
+            assert list(containment(SG, perms)) == [
+                (perm, contains[perm]) for perm in perms
+            ]
+
+
+def test_the_permutations_that_begin_with_an_occurrence_are_searched_once(monkeypatch):
+    """The descents in the permutations of length 6, in lexicographic order: one
+    search for each way to begin that ends with the first descent, and one for the
+    identity."""
+    searched = []
+    entries_needed = basis_search._entries_needed
+
+    def recorded(perm, starts):
+        searched.append(perm)
+        return entries_needed(perm, starts)
+
+    monkeypatch.setattr(basis_search, "_entries_needed", recorded)
+    SG = {2: {Perm((1, 0)): [set()]}}
+    contains = dict(containment(SG, Perm.of_length(6)))
+    assert len(contains) == 720
+    identity = Perm(range(6))
+    assert [perm for perm in contains if not contains[perm]] == [identity]
+    beginnings = {
+        perm[: next(end for end in range(2, 7) if perm[end - 2] > perm[end - 1])]
+        for perm in contains
+        if perm != identity
+    }
+    assert len(searched) == len(beginnings) + 1 == 130
+
+
+def test_a_box_listed_twice_is_shaded_once():
+    """An entry with nothing around it: only the permutation of length 1 has one."""
+    every_box = [(0, 0), (0, 0), (0, 1), (1, 0), (1, 1)]
+    SG = {1: {Perm((0,)): [every_box]}}
+    assert first_avoider(SG, [Perm((0,)), Perm((0, 1))]) == Perm((0, 1))
+
+
+@pytest.mark.parametrize("stop_on_failure", [False, True])
+@pytest.mark.parametrize(
+    "check, kind, verb, SG, perms, failing",
+    [
+        (
+            patterns_suffice_for_bad,
+            "bad",
+            "avoid",
+            {3: {Perm((0, 1, 2)): [{(0, 2), (0, 3)}]}},
+            [perm for perm in Perm.of_length(4) if perm.contains(Perm((0, 1, 2)))],
+            [Perm((2, 0, 1, 3)), Perm((3, 0, 1, 2))],
+        ),
+        (
+            patterns_suffice_for_good,
+            "good",
+            "contain",
+            {2: {Perm((1, 0)): [{(0, 0), (0, 1), (0, 2)}]}},
+            [Perm.unrank(index, 4) for index in (0, 5, 6, 23)],
+            [Perm((1, 0, 2, 3)), Perm((3, 2, 1, 0))],
+        ),
+    ],
+)
+def test_a_sanity_check_names_the_permutations_that_fail(
+    check, kind, verb, SG, perms, failing, stop_on_failure
+):
+    """All of those of the length, or the first when the check is to stop there."""
+    perms_by_length = {0: [], 1: [], 2: [], 3: [], 4: perms}
+    assert run(check, SG, 3, perms_by_length) == (True, [])
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        passes, named_perms = check(SG, 4, perms_by_length, stop_on_failure)
+    assert not passes
+    if stop_on_failure:
+        assert named_perms == failing[:1]
+        failure = f"The permutation {failing[0]} {verb}s the patterns"
+    else:
+        assert named_perms == failing
+        failure = f"There are permutations of length 4 that {verb} the patterns"
+    assert output.getvalue().splitlines() == [
+        f"Starting sanity check with {kind} perms",
+        *(f"Now checking permutations of length {length}" for length in range(5)),
+        f"!!!! {failure} !!!!",
+    ]
 
 
 def steps_of_auto_bisc(prop):
