@@ -19,6 +19,7 @@ from permuta.bisc.basis_search import (
     _lists,
     _lower_bound,
     _members,
+    _minimal,
     _PatternTree,
     _reduced,
     containment,
@@ -128,6 +129,19 @@ def test_the_cheapest_choice_is_the_cheapest_of_every_choice():
         assert _cost(chosen, costs) == least
 
 
+def test_no_choice_is_under_the_limit_though_the_bound_is():
+    """Six lists of five patterns, whose cheapest choice costs 5. With the limit
+    5 the lower bound is under it, so the patterns of a list are tried, and none
+    of them leads to a choice that costs less."""
+    lists = [0b01001, 0b01110, 0b10011, 0b10101, 0b10110, 0b11000]
+    costs = [1, 1, 1, 3, 3]
+    assert min(_cost(choice, costs) for choice in every_choice(lists, 5)) == 5
+    left, forced = _reduced(lists, costs)
+    assert _cost(forced, costs) + _lower_bound(left, costs)[0] < 5
+    assert _cheapest_choice(lists, costs, limit=5) is None
+    assert _cost(_cheapest_choice(lists, costs, limit=6), costs) == 5
+
+
 def test_the_reduced_lists_keep_a_cheapest_choice_and_the_bound_is_below_it():
     rng = random.Random(3)
     for _ in range(400):
@@ -172,6 +186,18 @@ P, Q, R = Perm((0, 1)), Perm((0, 1, 2)), Perm((0, 1, 2, 3))
         ({2: {P: [{(1, 1)}]}, 3: {Q: [set()]}}, [Q], [(P, {(1, 1)})]),
         # Fewer boxes shaded
         ({2: {P: [{(0, 0), (1, 1)}, {(1, 1)}]}}, [P], [(P, {(1, 1)})]),
+        # Fewer boxes shaded in all: each permutation contains two of the four
+        # patterns, and the bases of two patterns have 6, 3 and 1 boxes shaded
+        (
+            {
+                2: {
+                    P: [{(1, 2), (2, 1), (2, 2)}, set()],
+                    Perm((1, 0)): [{(0, 1), (0, 2), (2, 0)}, {(0, 0)}],
+                }
+            },
+            [R, Perm((0, 1, 3, 2)), Perm((2, 1, 0))],
+            [(P, set()), (Perm((1, 0)), {(0, 0)})],
+        ),
         # Nothing to keep out
         ({2: {P: [set()]}}, [], []),
         ({}, [], []),
@@ -273,6 +299,14 @@ def test_a_basis_of_38_patterns_and_one_of_58_of_the_patterns_left():
     basis, patterns = smallest_basis(SG, chain.from_iterable(bad.values()))
     assert (len(patterns), len(basis)) == (122, 38)
     assert run(patterns_suffice_for_bad, to_sg_format(basis, patterns), 7, bad)[0]
+    # No basis is smaller: 38 of the permutations to keep out have no pattern in
+    # common, two and two
+    tree = _PatternTree.of(patterns.values())
+    disjoint = []
+    for pattern_set in _minimal(_lists(tree, chain.from_iterable(bad.values()))):
+        if not any(pattern_set & other for other in disjoint):
+            disjoint.append(pattern_set)
+    assert len(disjoint) == 38
 
     lasting = patterns_in_none(SG, filter(one_pinnacle_a_4, Perm.of_length(8)))
     basis, patterns = smallest_basis(lasting, chain.from_iterable(bad.values()))
@@ -482,3 +516,18 @@ def test_auto_bisc_learns_again_when_a_basis_fails_and_no_other_can_do():
     assert len(found) == 2
     for perm in chain.from_iterable(Perm.of_length(length) for length in range(8)):
         assert perm.avoids(*found) == perm.avoids(*shaded_201s)
+
+
+def test_auto_bisc_keeps_out_the_shortest_bad_permutations():
+    """The permutations of length 3 and up. Each of the four shorter ones is kept
+    out by itself with every box shaded, which no other permutation contains, so
+    the basis is chosen with the bad permutations from length 0 on."""
+
+    def every_box(length):
+        return {(x, y) for x in range(length + 1) for y in range(length + 1)}
+
+    assert run(auto_bisc, lambda perm: len(perm) > 2) == {
+        0: {Perm(()): [every_box(0)]},
+        1: {Perm((0,)): [every_box(1)]},
+        2: {Perm((0, 1)): [every_box(2)], Perm((1, 0)): [every_box(2)]},
+    }

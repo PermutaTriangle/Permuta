@@ -342,20 +342,20 @@ def auto_bisc(
         {} if lives_at is None else {"lives_at": lives_at}
     )
 
+    after_bad_basis = False
     while True:
         print("Learning patterns of length {} using perms of length {}".format(m, n))
         SG = bisc(property_bitmaps, m, n, **lives_at_keyword)
         show_me(SG, more=True)
 
-        if SG != {}:
-            print("Sanity checking the learned patterns up to length {}".format(L))
-            val, avoiding_perms = patterns_suffice_for_bad(
-                SG, L, B, stop_on_failure=True
-            )
-        else:
-            val = False
+        # The patterns learned again after a bad basis are checked up to n, which
+        # the search for the next basis needs, and up to L only if no basis of them
+        # holds there: to check them all takes much longer than to check a basis
+        checked_to = n if after_bad_basis else L
+        after_bad_basis = False
+        suffice = SG != {} and _learned_patterns_suffice(SG, checked_to, B)
 
-        if val:
+        if suffice:
             print(
                 "These patterns seem to suffice, I will now try to find a small basis"
             )
@@ -399,6 +399,7 @@ def auto_bisc(
                         # reaches it at the round's end, and as the patterns
                         # may not suffice there, they are learned again.
                         # Without lives_at L stays for the round, as before
+                        after_bad_basis = True
                         break
                     continue
 
@@ -413,10 +414,14 @@ def auto_bisc(
 
             if avoider is not None:
                 print("!!!! The permutation {} avoids the others !!!!".format(avoider))
-                print("Need to learn from longer perms")
-                n = _next_length(n, lives_at)
+                if checked_to < L:
+                    # If all the patterns learned do not suffice, longer ones must do
+                    suffice = _learned_patterns_suffice(SG, L, B)
+                if suffice:
+                    print("Need to learn from longer perms")
+                    n = _next_length(n, lives_at)
 
-        else:
+        if not suffice:
             print("Need to learn longer patterns")
             # The permutations keep pace with the patterns, as for a set of
             # every length, at one of the set's lengths or not
@@ -878,6 +883,19 @@ def _check_lives_at(prop: object, lives_at: object) -> None:
             "lives_at needs the set as a property or a PropertyBitmaps, "
             "not {}".format(type(prop).__name__)
         )
+
+
+def _learned_patterns_suffice(
+    SG: _Patterns, longest: int, B: Mapping[int, Collection[Perm]]
+) -> bool:
+    """Whether the patterns learned keep out each bad permutation up to a length.
+
+    auto_bisc prints the check, which ends at the first permutation that
+    contains none of the patterns."""
+    print("Sanity checking the learned patterns up to length {}".format(longest))
+    suffice: bool
+    suffice, _ = patterns_suffice_for_bad(SG, longest, B, stop_on_failure=True)
+    return suffice
 
 
 def _next_length(length: int, lives_at: Optional[_LivesAt]) -> int:
