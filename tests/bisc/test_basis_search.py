@@ -23,6 +23,7 @@ from permuta.bisc import (
 from permuta.bisc.basis_search import (
     _cheapest_choice,
     _cost,
+    _entries_needed,
     _lists,
     _lower_bound,
     _members,
@@ -380,12 +381,12 @@ def test_containment_of_permutations_in_order_and_in_none():
 def test_the_permutations_that_begin_with_an_occurrence_are_searched_once(monkeypatch):
     """The descents in the permutations of length 6, in lexicographic order: one
     search for each way to begin that ends with the first descent, and one for the
-    identity."""
+    identity. Each goes on from the entries shared with the last one searched."""
     searched = []
     entries_needed = basis_search._entries_needed
 
     def recorded(perm, starts):
-        searched.append(perm)
+        searched.append((perm, len(starts) - 1))
         return entries_needed(perm, starts)
 
     monkeypatch.setattr(basis_search, "_entries_needed", recorded)
@@ -400,6 +401,26 @@ def test_the_permutations_that_begin_with_an_occurrence_are_searched_once(monkey
         if perm != identity
     }
     assert len(searched) == len(beginnings) + 1 == 130
+    for (before, _), (perm, entries_known) in zip(searched, searched[1:]):
+        assert entries_known == next(k for k in range(6) if perm[k] != before[k])
+
+
+@pytest.mark.parametrize(
+    "perm, indices_of_starts",
+    [
+        (Perm((0, 2, 1)), [[()], [(0,)], [(0, 1)], []]),
+        (Perm((2, 1, 0)), [[()], [(0,)], []]),
+        (Perm((0, 1)), [[()]]),
+    ],
+)
+def test_a_search_goes_on_with_the_starts_that_can_still_end(perm, indices_of_starts):
+    """An entry can begin 012 only when two more come after it, and the search ends
+    where no start has enough entries to come."""
+    starts = [[(_PatternTree.of([(Perm((0, 1, 2)), set())]), (), ())]]
+    assert _entries_needed(perm, starts) is None
+    assert [
+        [indices for _, indices, _ in found] for found in starts
+    ] == indices_of_starts
 
 
 def test_a_box_listed_twice_is_shaded_once():

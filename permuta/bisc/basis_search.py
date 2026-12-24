@@ -301,7 +301,8 @@ def _entries_needed(perm: Perm, starts: List[List[_Start]]) -> Optional[int]:
     It is the least number that do, or None when perm contains no pattern.
     starts[k] lists the starts of patterns whose last entry is the k-th of perm,
     and starts[0] the tree itself, for no entries. The lists known for perm are
-    given, and the search adds the next ones, as far as it gets.
+    given, and the search adds the next ones, as far as it gets. It ends early
+    where each start needs more entries than are left.
 
     Examples:
         >>> tree = _PatternTree.of([(Perm((1, 0)), {(1, 0)})])
@@ -317,9 +318,11 @@ def _entries_needed(perm: Perm, starts: List[List[_Start]]) -> Optional[int]:
     for index in range(len(starts) - 1, len(perm)):
         value, entries_left = perm[index], len(perm) - index
         longer: List[_Start] = []
+        can_go_on = False
         for node, indices, values in chain.from_iterable(starts):
             if node.fewest_to_come > entries_left:
                 continue
+            can_go_on = True
             rank = bisect(values, value)
             child = node.children.get(rank)
             if child is None:
@@ -332,6 +335,8 @@ def _entries_needed(perm: Perm, starts: List[List[_Start]]) -> Optional[int]:
                 return index + 1
             if child.children:
                 longer.append((child, with_index, with_value))
+        if not can_go_on:
+            break
         starts.append(longer)
     return None
 
