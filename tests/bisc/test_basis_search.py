@@ -556,6 +556,16 @@ def test_auto_bisc_learns_again_when_a_basis_fails_and_no_other_can_do():
         assert perm.avoids(*found) == perm.avoids(*shaded_201s)
 
 
+# The first basis found for the avoiders of these lets in 253410
+SHADED_102_AND_210 = [
+    MeshPatt(Perm((1, 0, 2)), [(1, 0), (1, 3), (2, 3)]),
+    MeshPatt(
+        Perm((2, 1, 0)),
+        [(0, 3), (1, 1), (1, 2), (2, 0), (2, 2), (2, 3), (3, 0), (3, 1)],
+    ),
+]
+
+
 @pytest.mark.parametrize(
     "shaded, steps",
     [
@@ -586,13 +596,7 @@ def test_auto_bisc_learns_again_when_a_basis_fails_and_no_other_can_do():
         # The basis fails in the other way, and the next one holds. A longer member
         # contains one of the other patterns, which is never looked for
         (
-            [
-                MeshPatt(Perm((1, 0, 2)), [(1, 0), (1, 3), (2, 3)]),
-                MeshPatt(
-                    Perm((2, 1, 0)),
-                    [(0, 3), (1, 1), (1, 2), (2, 0), (2, 2), (2, 3), (3, 0), (3, 1)],
-                ),
-            ],
+            SHADED_102_AND_210,
             [
                 "Patterns left out, as longer good perms contain them: 0 of 4",
                 "!!!! The permutation 253410 avoids the patterns !!!!",
@@ -637,6 +641,34 @@ def test_at_a_crowded_length_the_patterns_of_a_basis_are_looked_for_first(
     assert steps_of_auto_bisc(labels)[0] == basis
     in_the_end = [(3, 8)] if found else []
     assert looked_for == [(4, 6), (3, 7), ("the basis", 8)] + in_the_end
+
+
+def test_at_a_crowded_length_a_basis_must_first_keep_out_the_bad_permutations(
+    monkeypatch,
+):
+    """The patterns learned keep them all out, and the first basis lets one in. So its
+    patterns are not looked for in the members of length 8. Those of the second are,
+    as it lets in none."""
+    checks = []
+
+    def recorded(name, whose, check):
+        def recording(SG, L, perms, stop_on_failure=False):
+            answer = check(SG, L, perms, stop_on_failure)
+            checks.append((whose, answer[0]))
+            return answer
+
+        monkeypatch.setattr(bisc_module, name, recording)
+
+    recorded("patterns_suffice_for_bad", "the bad", patterns_suffice_for_bad)
+    recorded("patterns_suffice_for_good", "the good", patterns_suffice_for_good)
+    monkeypatch.setattr(bisc_module, "_CROWDED", 0)
+    run(auto_bisc, lambda perm: perm.avoids(*SHADED_102_AND_210))
+    assert checks == [
+        ("the bad", True),
+        ("the bad", False),
+        ("the bad", True),
+        ("the good", True),
+    ]
 
 
 def test_auto_bisc_keeps_out_the_shortest_bad_permutations():
