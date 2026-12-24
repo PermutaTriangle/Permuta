@@ -15,6 +15,7 @@ import contextlib
 import importlib
 import io
 import re
+from itertools import islice
 from math import factorial
 
 import pytest
@@ -37,6 +38,10 @@ def even(length):
 
 def three_n(length):
     return length > 0 and length % 3 == 0
+
+
+def three_six_or_past_8(length):
+    return length in (3, 6) or length > 8
 
 
 def asking(lives_at, prop):
@@ -259,14 +264,17 @@ def test_the_view_of_the_sets_lengths_is_a_mapping_of_the_labeled_lengths():
         views[6]
 
 
-def tracing_bisc(monkeypatch):
+def tracing_bisc(monkeypatch, rounds=None):
     """The (m, n) of each call of bisc in auto_bisc, which must be given
-    lives_at, as a function standing in for bisc sees."""
+    lives_at, as a function standing in for bisc sees. The call after that many
+    rounds, if given, raises Checked."""
     learned = []
 
     def traced_bisc(A, m, n=None, report=False, *, lives_at=None):
         assert lives_at is not None
         learned.append((m, n))
+        if len(learned) - 1 == rounds:
+            raise Checked
         return bisc(A, m, n, report, lives_at=lives_at)
 
     monkeypatch.setattr(bisc_module, "bisc", traced_bisc)
@@ -428,7 +436,7 @@ def test_after_a_bad_basis_the_patterns_left_must_suffice_for_the_next(monkeypat
     failing_once(monkeypatch, BAD, 2, let_in=[Perm(range(8))])
     answer, printed = run(auto_bisc, Perm.is_increasing)
     assert answer == BASIS_21
-    assert "!!!! The permutation 01234567 avoids the others !!!!" in printed
+    assert "!!!! The permutation 01234567 avoids the patterns left !!!!" in printed
     assert learned == [(2, 4), (2, 5)]
     not_increasing = [
         perm
@@ -486,30 +494,21 @@ def test_the_patterns_are_checked_past_the_permutations_if_those_left_fail_there
     set's next length, 9, and if not, longer patterns are learned. The answers of
     the checks are given."""
 
-    def lives_at(length):
-        return length in (3, 6) or length >= 9
-
-    learned, checks = [], []
+    checks = []
     answers = iter([True, False, True, False, suffice])
     avoiders = iter([None, missed])
-
-    def bisc_twice(A, m, n=None, report=False, *, lives_at=None):
-        learned.append((m, n))
-        if len(learned) == 3:
-            raise Checked
-        return bisc(A, m, n, report, lives_at=lives_at)
 
     def answered_check(SG, L, B, stop_on_failure=False):
         checks.append(("a basis" if SG == BASIS_21 else "the patterns", L))
         return next(answers), []
 
     labeling_up_to_8(monkeypatch)
-    monkeypatch.setattr(bisc_module, "bisc", bisc_twice)
+    learned = tracing_bisc(monkeypatch, rounds=2)
     monkeypatch.setattr(bisc_module, BAD, answered_check)
     monkeypatch.setattr(bisc_module, "patterns_in_none", lambda SG, perms: SG)
     monkeypatch.setattr(bisc_module, "first_avoider", lambda SG, perms: next(avoiders))
     with pytest.raises(Checked):
-        run(auto_bisc, identities_at(lives_at), lives_at=lives_at)
+        run(auto_bisc, identities_at(three_six_or_past_8), lives_at=three_six_or_past_8)
     assert checks == [
         ("the patterns", 8),
         ("a basis", 8),
@@ -517,6 +516,68 @@ def test_the_patterns_are_checked_past_the_permutations_if_those_left_fail_there
         ("a basis", 9),
     ] + ([] if missed is None else [("the patterns", 9)])
     assert learned == [(2, 4), (2, 6), next_round]
+
+
+@pytest.mark.parametrize("suffice, next_round", [(True, (2, 9)), (False, (3, 7))])
+def test_all_the_patterns_learned_are_checked_where_those_left_fail(
+    monkeypatch, suffice, next_round
+):
+    """The same identities, with the first basis made to fail, and none of the
+    patterns learned again left. Those learned, and not those left, are then checked
+    up to 9: whether they suffice there decides if longer permutations or longer
+    patterns come next. The answers of the checks are given."""
+    checked = []
+    answers = iter([True, False, True, suffice])
+
+    def answered_check(SG, L, B, stop_on_failure=False):
+        checked.append((SG, L))
+        return next(answers), []
+
+    labeling_up_to_8(monkeypatch)
+    learned = tracing_bisc(monkeypatch, rounds=2)
+    monkeypatch.setattr(bisc_module, BAD, answered_check)
+    monkeypatch.setattr(
+        bisc_module,
+        "patterns_in_none",
+        lambda SG, perms: SG if len(learned) == 1 else {},
+    )
+    with pytest.raises(Checked):
+        run(auto_bisc, identities_at(three_six_or_past_8), lives_at=three_six_or_past_8)
+    learned_again, checked_to = checked[2]
+    assert learned_again and checked_to == 6
+    assert checked[3:] == [(learned_again, 9)]
+    assert learned == [(2, 4), (2, 6), next_round]
+
+
+@pytest.mark.parametrize("more, looked_for", [(0, "all"), (1, "those of the basis")])
+def test_a_length_with_more_than_5040_good_permutations_is_crowded(
+    monkeypatch, more, looked_for
+):
+    """The identities of the lengths 3 and 6, with the first basis made to fail, so
+    that the checks reach 9. There the first 7! permutations are given as good, or
+    one more. All the patterns left are looked for among the 7!, and only those of
+    the basis among more. The answers are given: no pattern is found, and the next
+    basis holds."""
+    bitmaps = {length: bitmap_of(length, Perm.is_increasing) for length in (3, 6)}
+    good = bytes([255] * (factorial(7) // 8) + [more])
+    bitmaps[9] = good.ljust(factorial(9) // 8, bytes(1))
+    looks = []
+    answers = iter([True, False, True, True])
+
+    def look_for_all(SG, perms):
+        looks.extend(("all", len(perm)) for perm in islice(perms, 1))
+        return SG
+
+    def look_for_the_basis(SG, L, A, stop_on_failure=False):
+        looks.append(("those of the basis", L))
+        return True, []
+
+    monkeypatch.setattr(bisc_module, BAD, lambda *_, **__: (next(answers), []))
+    monkeypatch.setattr(bisc_module, "patterns_in_none", look_for_all)
+    monkeypatch.setattr(bisc_module, "patterns_suffice_for_good", look_for_the_basis)
+    answer, _ = run(auto_bisc, PropertyBitmaps(bitmaps=bitmaps), lives_at=three_n)
+    assert answer == BASIS_21
+    assert looks == [("all", 6), (looked_for, 9)]
 
 
 def test_a_bad_basis_needing_bitmaps_the_property_bitmaps_lacks_ends_the_search():

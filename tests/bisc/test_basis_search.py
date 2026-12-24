@@ -13,7 +13,13 @@ from itertools import chain, combinations
 
 import pytest
 
-from permuta.bisc import auto_bisc, basis_search, bisc, create_bisc_input
+from permuta.bisc import (
+    PropertyBitmaps,
+    auto_bisc,
+    basis_search,
+    bisc,
+    create_bisc_input,
+)
 from permuta.bisc.basis_search import (
     _cheapest_choice,
     _cost,
@@ -286,6 +292,16 @@ def test_the_basis_is_the_best_of_those_run_clean_up_finds(prop, m, n):
     assert cost(basis) == min(map(cost, bases))
 
 
+def disjoint_lists(patterns, bad_perms):
+    """How many of the permutations to keep out have, two and two, no pattern in
+    common, among some found one by one. No basis has fewer patterns."""
+    disjoint = []
+    for pattern_set in _minimal(_lists(_PatternTree.of(patterns.values()), bad_perms)):
+        if not any(pattern_set & other for other in disjoint):
+            disjoint.append(pattern_set)
+    return len(disjoint)
+
+
 def test_a_basis_of_38_patterns_and_one_of_58_of_the_patterns_left():
     """The permutations with one pinnacle, an entry above both of its neighbors,
     and that a 4: more patterns than run_clean_up can try the bases of. Those of
@@ -299,22 +315,17 @@ def test_a_basis_of_38_patterns_and_one_of_58_of_the_patterns_left():
         ] == [3]
 
     good, bad = create_bisc_input(7, one_pinnacle_a_4)
+    bad_perms = list(chain.from_iterable(bad.values()))
     SG = run(bisc, good, 5, 7)
-    basis, patterns = smallest_basis(SG, chain.from_iterable(bad.values()))
+    basis, patterns = smallest_basis(SG, bad_perms)
     assert (len(patterns), len(basis)) == (122, 38)
     assert run(patterns_suffice_for_bad, to_sg_format(basis, patterns), 7, bad)[0]
-    # No basis is smaller: 38 of the permutations to keep out have no pattern in
-    # common, two and two
-    tree = _PatternTree.of(patterns.values())
-    disjoint = []
-    for pattern_set in _minimal(_lists(tree, chain.from_iterable(bad.values()))):
-        if not any(pattern_set & other for other in disjoint):
-            disjoint.append(pattern_set)
-    assert len(disjoint) == 38
+    assert disjoint_lists(patterns, bad_perms) == 38
 
-    lasting = patterns_in_none(SG, filter(one_pinnacle_a_4, Perm.of_length(8)))
-    basis, patterns = smallest_basis(lasting, chain.from_iterable(bad.values()))
+    patterns_left = patterns_in_none(SG, filter(one_pinnacle_a_4, Perm.of_length(8)))
+    basis, patterns = smallest_basis(patterns_left, bad_perms)
     assert (len(patterns), len(basis)) == (90, 58)
+    assert disjoint_lists(patterns, bad_perms) == 58
 
 
 def test_the_patterns_in_none_and_the_first_avoider_of_random_permutations():
@@ -463,15 +474,19 @@ def avoids_shaded_132(perm):
     return perm.avoids(SHADED_132)
 
 
+LEARNING_FROM_LENGTH_5 = [
+    "Learning patterns of length 2 using perms of length 4",
+    "Need to learn longer patterns",
+    "Learning patterns of length 3 using perms of length 5",
+]
+
+
 def test_auto_bisc_leaves_out_a_pattern_that_a_longer_member_contains():
     """Four patterns are learned from the permutations up to length 5, each a
     shaded 132, and two of them keep out every permutation they must. The one with
     fewer shaded boxes would be the basis, but it is in the member 153204."""
     basis, steps = steps_of_auto_bisc(avoids_shaded_132)
-    assert steps == [
-        "Learning patterns of length 2 using perms of length 4",
-        "Need to learn longer patterns",
-        "Learning patterns of length 3 using perms of length 5",
+    assert steps == LEARNING_FROM_LENGTH_5 + [
         "Patterns left out, as longer good perms contain them: 1 of 4",
     ]
     ((patt, (found,)),) = basis[3].items()
@@ -480,30 +495,13 @@ def test_auto_bisc_leaves_out_a_pattern_that_a_longer_member_contains():
         assert perm.contains(MeshPatt(patt, found)) == perm.contains(SHADED_132)
 
 
-def test_a_pattern_left_out_at_a_length_is_not_looked_for_at_the_next(monkeypatch):
-    """Of the four patterns above, the members of length 6 contain one, and those
-    of length 7 and 8 are searched for the other three."""
-    looked_for = []
-
-    def recorded(patterns, perms):
-        looked_for.append(sum(map(len, patterns[3].values())))
-        return patterns_in_none(patterns, perms)
-
-    monkeypatch.setattr(bisc_module, "patterns_in_none", recorded)
-    steps_of_auto_bisc(avoids_shaded_132)
-    assert looked_for == [4, 3, 3]
-
-
 def test_auto_bisc_learns_again_when_the_patterns_left_do_not_suffice():
     """Of the two patterns learned from the permutations up to length 5, the one
     that keeps out 0123 is in the member 021435."""
     basis, steps = steps_of_auto_bisc(hard_mesh)
-    assert steps == [
-        "Learning patterns of length 2 using perms of length 4",
-        "Need to learn longer patterns",
-        "Learning patterns of length 3 using perms of length 5",
+    assert steps == LEARNING_FROM_LENGTH_5 + [
         "Patterns left out, as longer good perms contain them: 1 of 2",
-        "!!!! The permutation 0123 avoids the others !!!!",
+        "!!!! The permutation 0123 avoids the patterns left !!!!",
         "Need to learn from longer perms",
         "Learning patterns of length 3 using perms of length 6",
         "Patterns left out, as longer good perms contain them: 3 of 5",
@@ -513,6 +511,24 @@ def test_auto_bisc_learns_again_when_the_patterns_left_do_not_suffice():
         frozenset([(0, 0), (1, 1), (2, 2), (3, 3)]),
         frozenset([(0, 3), (1, 2), (2, 1), (3, 0)]),
     }
+
+
+SHADED_210 = MeshPatt(Perm((2, 1, 0)), [(0, 0), (0, 2), (1, 0), (1, 1), (3, 1), (3, 3)])
+
+
+def test_the_patterns_left_must_keep_out_the_longest_perms_learned_from():
+    """The avoiders of a shaded 210. Of the four patterns learned from the
+    permutations up to length 5, a longer member contains one. The other three keep
+    out each of those up to length 4 that they must, and miss 14203, of length 5."""
+    basis, steps = steps_of_auto_bisc(lambda perm: perm.avoids(SHADED_210))
+    assert steps == LEARNING_FROM_LENGTH_5 + [
+        "Patterns left out, as longer good perms contain them: 1 of 4",
+        "!!!! The permutation 14203 avoids the patterns left !!!!",
+        "Need to learn from longer perms",
+        "Learning patterns of length 3 using perms of length 6",
+        "Patterns left out, as longer good perms contain them: 0 of 4",
+    ]
+    assert basis == {3: {SHADED_210.pattern: [set(SHADED_210.shading)]}}
 
 
 def test_auto_bisc_learns_again_when_a_basis_fails_and_no_other_can_do():
@@ -525,14 +541,11 @@ def test_auto_bisc_learns_again_when_a_basis_fails_and_no_other_can_do():
         MeshPatt(Perm((2, 0, 1)), [(0, 0), (0, 1), (1, 0), (1, 1), (2, 3), (3, 3)]),
     )
     basis, steps = steps_of_auto_bisc(lambda perm: perm.avoids(*shaded_201s))
-    assert steps == [
-        "Learning patterns of length 2 using perms of length 4",
-        "Need to learn longer patterns",
-        "Learning patterns of length 3 using perms of length 5",
+    assert steps == LEARNING_FROM_LENGTH_5 + [
         "Patterns left out, as longer good perms contain them: 3 of 4",
         "!!!! The permutation 250134 avoids the patterns !!!!",
         "A bad basis was chosen.",
-        "!!!! The permutation 250134 avoids the others !!!!",
+        "!!!! The permutation 250134 avoids the patterns left !!!!",
         "Need to learn from longer perms",
         "Learning patterns of length 3 using perms of length 6",
         "Patterns left out, as longer good perms contain them: 2 of 7",
@@ -541,6 +554,89 @@ def test_auto_bisc_learns_again_when_a_basis_fails_and_no_other_can_do():
     assert len(found) == 2
     for perm in chain.from_iterable(Perm.of_length(length) for length in range(8)):
         assert perm.avoids(*found) == perm.avoids(*shaded_201s)
+
+
+@pytest.mark.parametrize(
+    "shaded, steps",
+    [
+        # The others suffice
+        (
+            [SHADED_132],
+            [
+                "Patterns left out, as longer good perms contain them: 0 of 4",
+                "!!!! The permutation 153204 contains the patterns !!!!",
+                "A bad basis was chosen.",
+                "Patterns left out, as longer good perms contain them: 1 of 4",
+            ],
+        ),
+        # The others do not
+        (
+            [SHADED_210],
+            [
+                "Patterns left out, as longer good perms contain them: 0 of 4",
+                "!!!! The permutation 251304 contains the patterns !!!!",
+                "A bad basis was chosen.",
+                "Patterns left out, as longer good perms contain them: 1 of 4",
+                "!!!! The permutation 14203 avoids the patterns left !!!!",
+                "Need to learn from longer perms",
+                "Learning patterns of length 3 using perms of length 6",
+                "Patterns left out, as longer good perms contain them: 0 of 4",
+            ],
+        ),
+        # The basis fails in the other way, and the next one holds. A longer member
+        # contains one of the other patterns, which is never looked for
+        (
+            [
+                MeshPatt(Perm((1, 0, 2)), [(1, 0), (1, 3), (2, 3)]),
+                MeshPatt(
+                    Perm((2, 1, 0)),
+                    [(0, 3), (1, 1), (1, 2), (2, 0), (2, 2), (2, 3), (3, 0), (3, 1)],
+                ),
+            ],
+            [
+                "Patterns left out, as longer good perms contain them: 0 of 4",
+                "!!!! The permutation 253410 avoids the patterns !!!!",
+                "A bad basis was chosen.",
+            ],
+        ),
+    ],
+)
+def test_the_basis_is_the_same_if_every_longer_length_is_crowded(
+    monkeypatch, shaded, steps
+):
+    """All the patterns are then looked for in the longer members only once one of
+    these contains a pattern of a basis."""
+    labels = PropertyBitmaps(lambda perm: perm.avoids(*shaded))
+    basis, _ = steps_of_auto_bisc(labels)
+    monkeypatch.setattr(bisc_module, "_CROWDED", 0)
+    assert steps_of_auto_bisc(labels) == (basis, LEARNING_FROM_LENGTH_5 + steps)
+
+
+@pytest.mark.parametrize("found", [False, True])
+def test_at_a_crowded_length_the_patterns_of_a_basis_are_looked_for_first(
+    monkeypatch, found
+):
+    """Of the four patterns of a shaded 132, the members of length 6 contain one, and
+    those of length 7 are searched for the other three. Length 8 is crowded. All three
+    are looked for there only if a member is said to contain one of the basis, and the
+    next basis is then not looked for there."""
+    looked_for = []
+
+    def recorded(patterns, perms):
+        looked_for.append((sum(map(len, patterns[3].values())), len(next(iter(perms)))))
+        return patterns_in_none(patterns, perms)
+
+    def answered_check(SG, L, A, stop_on_failure=False):
+        looked_for.append(("the basis", L))
+        return not found, []
+
+    labels = PropertyBitmaps(avoids_shaded_132)
+    basis, _ = steps_of_auto_bisc(labels)
+    monkeypatch.setattr(bisc_module, "patterns_in_none", recorded)
+    monkeypatch.setattr(bisc_module, "patterns_suffice_for_good", answered_check)
+    assert steps_of_auto_bisc(labels)[0] == basis
+    in_the_end = [(3, 8)] if found else []
+    assert looked_for == [(4, 6), (3, 7), ("the basis", 8)] + in_the_end
 
 
 def test_auto_bisc_keeps_out_the_shortest_bad_permutations():

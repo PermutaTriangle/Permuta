@@ -52,11 +52,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   of that size: it has the shortest patterns, and of such bases the fewest shaded
   boxes. The lines it prints about the search are new.
 - `auto_bisc` leaves out the patterns that a longer permutation of the set contains,
-  as far as its checks reach, before it chooses a basis. Such a pattern made the basis
-  a bad one, and `auto_bisc` learned again. Now it learns again only when the patterns
-  left do not keep out every permutation outside the set. So it can end sooner, though
-  with more patterns in the basis than if it had learned again. It prints how many it
-  leaves out.
+  as far as its checks reach. Such a pattern made the basis a bad one, and `auto_bisc`
+  learned again. Now it chooses its basis among the others, and learns again when they
+  do not keep out every permutation outside the set. So it can end sooner, though with
+  more patterns in the basis than if it had learned again. It prints how many it leaves
+  out.
 - `patterns_suffice_for_bad` and `patterns_suffice_for_good` look for all the patterns
   at once, and what the first entries of a permutation show is kept for the next one
   that begins with them. So they are much faster, most of all with many patterns, and

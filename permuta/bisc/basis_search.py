@@ -45,7 +45,8 @@ _Start = Tuple["_PatternTree", Tuple[int, ...], Tuple[int, ...]]
 def patterns_in_none(patterns: _Patterns, perms: Iterable[Perm]) -> _Patterns:
     """Return the patterns that none of the permutations contains.
 
-    The patterns are given and returned in the form bisc returns them.
+    The patterns are given in the form bisc returns them, and so are those
+    returned, but for a length with none of them, which is left out.
 
     Examples:
         >>> SG = {2: {Perm((0, 1)): [{(1, 1)}, {(1, 0)}], Perm((1, 0)): [set()]}}
@@ -59,11 +60,12 @@ def patterns_in_none(patterns: _Patterns, perms: Iterable[Perm]) -> _Patterns:
     contained = 0
     for perm in perms:
         contained |= tree.patterns_in(perm)
-    in_none: _Patterns = {}
+    not_contained: _Patterns = {}
     for number, (patt, shading) in enumerate(mesh_patterns):
         if not contained >> number & 1:
-            in_none.setdefault(len(patt), {}).setdefault(patt, []).append(shading)
-    return in_none
+            shadings_of = not_contained.setdefault(len(patt), {})
+            shadings_of.setdefault(patt, []).append(shading)
+    return not_contained
 
 
 def first_avoider(patterns: _Patterns, perms: Iterable[Perm]) -> Optional[Perm]:
