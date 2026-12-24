@@ -99,6 +99,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   do not keep out every permutation outside the set. So it can end sooner, though with
   more patterns in the basis than if it had learned again. It prints how many it leaves
   out.
+- `patterns_suffice_for_bad` and `patterns_suffice_for_good` look for all the patterns
+  at once, and what the first entries of a permutation show is kept for the next one
+  that begins with them. So they are much faster, most of all with many patterns, and
+  so is `auto_bisc`, which spent most of its time in them. What they return and print
+  is as before. They now take boxes given as lists too, as JSON gives them.
 
 ### Fixed
 - The core strategies read a class's minimal basis, so a redundant pattern in the

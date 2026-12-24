@@ -7,11 +7,15 @@ a tree of the patterns, and then looks for the best choice. Before that,
 patterns_in_none leaves out the patterns that a good permutation contains, and
 first_avoider tells whether those left keep out every bad one.
 
+containment tells which of many permutations contain any of the patterns, with
+the same tree. The sanity checks of patterns and of bases are made with it.
+
 The patterns are numbered, and a set of them, such as a list, is an int whose
 bits are their numbers.
 """
 
 from bisect import bisect
+from itertools import chain
 from math import inf
 from typing import (
     Collection,
@@ -33,6 +37,9 @@ _Patterns = Dict[int, Dict[Perm, List[_Shading]]]
 # A mesh pattern as run_clean_up names it: its length, the place of its classical
 # pattern among those of that length, and of its shading among the pattern's
 _Triple = Tuple[int, int, int]
+# The first entries of a pattern found in a permutation: the node of the tree they
+# lead to, their indices, and their values in increasing order
+_Start = Tuple["_PatternTree", Tuple[int, ...], Tuple[int, ...]]
 
 
 def patterns_in_none(patterns: _Patterns, perms: Iterable[Perm]) -> _Patterns:
@@ -73,12 +80,47 @@ def first_avoider(patterns: _Patterns, perms: Iterable[Perm]) -> Optional[Perm]:
         >>> first_avoider(SG, [Perm((0, 1)), Perm((0, 2, 1))]) is None
         True
     """
-    tree = _PatternTree.of(_mesh_patterns(patterns))
-    any_pattern = -1
     return next(
-        (perm for perm in perms if not tree.patterns_in(perm, enough=any_pattern)),
+        (perm for perm, contains in containment(patterns, perms) if not contains),
         None,
     )
+
+
+def containment(
+    patterns: _Patterns, perms: Iterable[Perm]
+) -> Iterator[Tuple[Perm, bool]]:
+    """Yield each permutation, with whether it contains any of the patterns.
+
+    The patterns are given in the form bisc returns them. The permutations may
+    come in any order, but the lexicographic one is the quickest.
+
+    Examples:
+        >>> SG = {2: {Perm((0, 1)): [{(1, 1)}]}}
+        >>> perms = [Perm((0, 1)), Perm((0, 2, 1)), Perm((1, 0))]
+        >>> [contains for _, contains in containment(SG, perms)]
+        [True, True, False]
+    """
+    # Where a pattern occurs in a permutation, it occurs in every permutation of
+    # that length that begins with the same entries, up to the occurrence's last:
+    # the other entries are all to the right of it, whatever their order. So what
+    # the first entries show is kept for the permutations that begin with them
+    tree = _PatternTree.of(_mesh_patterns(patterns))
+    # The last permutation searched, with what _entries_needed found in it
+    searched = Perm()
+    starts: List[List[_Start]] = [[(tree, (), ())]]
+    needed: Optional[int] = None
+    for perm in perms:
+        if len(perm) != len(searched):
+            del starts[1:]
+            needed = None
+        if needed is None or perm[:needed] != searched[:needed]:
+            shared = 0
+            while shared + 1 < len(starts) and perm[shared] == searched[shared]:
+                shared += 1
+            del starts[shared + 1 :]
+            needed = _entries_needed(perm, starts)
+            searched = perm
+        yield perm, needed is not None
 
 
 def smallest_basis(
@@ -151,13 +193,15 @@ class _PatternTree:
     under rank adds an entry that is above exactly rank of them. Its ending is
     the set of the patterns that end there, and its not_shading has, for each
     box, the set of those that do not shade it. Box (x, y) has the number
-    MeshPatt.rank gives it.
+    MeshPatt.rank gives it. The patterns that go on add at least fewest_to_come
+    entries.
     """
 
     def __init__(self) -> None:
         self.children: Dict[int, "_PatternTree"] = {}
         self.ending = 0
         self.not_shading: List[int] = []
+        self.fewest_to_come: float = inf
 
     @classmethod
     def of(cls, mesh_patterns: Iterable[Tuple[Perm, _Shading]]) -> "_PatternTree":
@@ -168,17 +212,20 @@ class _PatternTree:
             tree.add(patt, shading, 1 << number)
         return tree
 
-    def add(self, patt: Perm, shading: Collection[Tuple[int, int]], bit: int) -> None:
+    def add(self, patt: Perm, shading: Collection[Sequence[int]], bit: int) -> None:
         """Add the mesh pattern of patt and shading, whose bit is given."""
         node = self
         for index, value in enumerate(patt):
+            node.fewest_to_come = min(node.fewest_to_come, len(patt) - index)
             rank = bisect(sorted(patt[:index]), value)
             node = node.children.setdefault(rank, _PatternTree())
+        # A box can be a list, as JSON gives it, and a list never equals a tuple
+        shaded = set(map(tuple, shading))
         column_size = len(patt) + 1
         if not node.ending:
             node.not_shading = [0] * column_size**2
         for box in range(column_size**2):
-            if divmod(box, column_size) not in shading:
+            if divmod(box, column_size) not in shaded:
                 node.not_shading[box] |= bit
         node.ending |= bit
 
@@ -246,6 +293,52 @@ class _PatternTree:
             first_box += len(indices) + 1
             start = end + 1
         return wanted
+
+
+def _entries_needed(perm: Perm, starts: List[List[_Start]]) -> Optional[int]:
+    """Return how many of the first entries of perm hold one of the patterns.
+
+    It is the least number that do, or None when perm contains no pattern.
+    starts[k] lists the starts of patterns whose last entry is the k-th of perm,
+    and starts[0] the tree itself, for no entries. The lists known for perm are
+    given, and the search adds the next ones, as far as it gets. It ends early
+    where each start needs more entries than are left.
+
+    Examples:
+        >>> tree = _PatternTree.of([(Perm((1, 0)), {(1, 0)})])
+        >>> starts = [[(tree, (), ())]]
+        >>> _entries_needed(Perm((0, 2, 1, 3)), starts)
+        3
+        >>> [[indices for _, indices, _ in found] for found in starts]
+        [[()], [(0,)], [(1,)]]
+    """
+    ((tree, _, _),) = starts[0]
+    if tree.ending and tree.patterns_at(perm, (), (), wanted=tree.ending):
+        return 0
+    for index in range(len(starts) - 1, len(perm)):
+        value, entries_left = perm[index], len(perm) - index
+        longer: List[_Start] = []
+        can_go_on = False
+        for node, indices, values in chain.from_iterable(starts):
+            if node.fewest_to_come > entries_left:
+                continue
+            can_go_on = True
+            rank = bisect(values, value)
+            child = node.children.get(rank)
+            if child is None:
+                continue
+            with_index = indices + (index,)
+            with_value = values[:rank] + (value,) + values[rank:]
+            if child.ending and child.patterns_at(
+                perm, with_index, with_value, wanted=child.ending
+            ):
+                return index + 1
+            if child.children:
+                longer.append((child, with_index, with_value))
+        if not can_go_on:
+            break
+        starts.append(longer)
+    return None
 
 
 def _lists(tree: _PatternTree, bad_perms: Iterable[Perm]) -> Set[int]:
