@@ -22,12 +22,18 @@ from typing import (
     Union,
 )
 
-from permuta.bisc.basis_search import first_avoider, patterns_in_none, smallest_basis
+from permuta.bisc.basis_search import (
+    _mesh_patterns,
+    first_avoider,
+    patterns_in_none,
+    smallest_basis,
+)
 from permuta.bisc.bisc_subfunctions import (
     _lives,
     forb,
     mine,
     patterns_suffice_for_bad,
+    patterns_suffice_for_good,
     show_me,
     show_me_basis,
     to_sg_format,
@@ -229,10 +235,11 @@ def auto_bisc(
 
     The patterns learned that a good permutation of length up to L contains are
     left out. When the others do not keep out every bad permutation up to L,
-    patterns are learned again, from longer permutations. Else the basis has as
-    few of them as can keep out the bad permutations. Of such bases it has the
-    shortest patterns, by the sum of their lengths, and then the fewest shaded
-    boxes. It is returned in the form bisc returns its patterns.
+    patterns are learned again, from longer permutations, or longer patterns when
+    all those learned do not keep them out either. Else the basis has as few of
+    them as can keep out the bad permutations. Of such bases it has the shortest
+    patterns, by the sum of their lengths, and then the fewest shaded boxes. It is
+    returned in the form bisc returns its patterns.
 
     Examples:
         >>> import contextlib
@@ -358,31 +365,35 @@ def auto_bisc(
 
             # They are learned from the good permutations up to length n. A longer
             # one may contain some of them, and a basis can have none of those, so
-            # they are left out, a length at a time. When the others miss a bad
-            # permutation up to length n, which a basis is found with, no basis of
-            # them will do, and the longer lengths need no look
-            lasting, avoider = SG, None
-            for length in range(n + 1, L + 1):
-                before = lasting
-                lasting = patterns_in_none(before, A[length])
-                if lasting != before:
-                    avoider = first_avoider(lasting, _perms_up_to(n, B))
-                    if avoider is not None:
-                        break
-            learned, left = _number_of_patterns(SG), _number_of_patterns(lasting)
-            print(
-                "Patterns left out, as longer good perms contain them: {} of {}".format(
-                    learned - left, learned
-                )
+            # they are left out. To look for all of them takes long at a crowded
+            # length, one with many good permutations. So a basis is chosen first, and
+            # only its patterns are looked for there. When none of them is found, it is
+            # also a smallest basis of the patterns that a look for all would leave
+            longer_perms = [A[length] for length in range(n + 1, L + 1)]
+            crowded = [perms for perms in longer_perms if len(perms) > _CROWDED]
+            patterns_left, avoider = _leave_out(
+                SG, [perms for perms in longer_perms if len(perms) <= _CROWDED], n, B
             )
 
             while avoider is None:
                 print("Looking for a smallest basis")
                 print("using perms of length {}".format(n))
-                basis, dict_numbs_to_patts = smallest_basis(lasting, _perms_up_to(n, B))
+                basis, dict_numbs_to_patts = smallest_basis(
+                    patterns_left, _perms_up_to(n, B)
+                )
                 show_me_basis(basis, dict_numbs_to_patts)
 
                 sg: _Patterns = to_sg_format(basis, dict_numbs_to_patts)
+
+                if crowded:
+                    val, _ = patterns_suffice_for_good(sg, L, A, stop_on_failure=True)
+                    if not val:
+                        print("A bad basis was chosen.")
+                        patterns_left, avoider = _leave_out(
+                            patterns_left, crowded, n, B
+                        )
+                        crowded = []
+                        continue
 
                 val, avoiding_perms = patterns_suffice_for_bad(
                     sg, L, B, stop_on_failure=True
@@ -394,7 +405,7 @@ def auto_bisc(
                     # left must keep them out, and the one that this basis let in
                     next_n = _next_length(n, lives_at)
                     avoider = first_avoider(
-                        lasting,
+                        patterns_left,
                         itertools.chain(avoiding_perms, _perms_up_to(next_n, B)),
                     )
                     if avoider is not None:
@@ -420,7 +431,11 @@ def auto_bisc(
                 return sg
 
             if avoider is not None:
-                print("!!!! The permutation {} avoids the others !!!!".format(avoider))
+                print(
+                    "!!!! The permutation {} avoids the patterns left !!!!".format(
+                        avoider
+                    )
+                )
                 if checked_to < L:
                     # If all the patterns learned do not suffice, longer ones must do
                     suffice = _learned_patterns_suffice(SG, L, B)
@@ -468,8 +483,8 @@ def auto_bisc(
         # checks reach a new length, the patterns are checked up to n, which the
         # search for the next basis needs, and up to L only if no basis of them
         # holds there: to check them all takes much longer than to check a basis
-        waits = lives_at is not None and suffice and oldL < L
-        checked_to = n if waits else L
+        check_waits = lives_at is not None and suffice and oldL < L
+        checked_to = n if check_waits else L
 
 
 def _bitmap_size(length: int) -> int:
@@ -957,13 +972,40 @@ def _perms_up_to(
     )
 
 
-def _number_of_patterns(patterns: _Patterns) -> int:
-    """How many mesh patterns there are, each shading of a pattern one."""
-    return sum(
-        len(shadings)
-        for shadings_of in patterns.values()
-        for shadings in shadings_of.values()
+# A length with more good permutations than this is crowded: auto_bisc looks there
+# for the patterns of a basis first, and for all of them only when it finds one. No
+# length up to 7 has more
+_CROWDED = factorial(7)
+
+
+def _leave_out(
+    patterns: _Patterns,
+    good_perms: Iterable[Iterable[Perm]],
+    n: int,
+    B: Mapping[int, Collection[Perm]],
+) -> Tuple[_Patterns, Optional[Perm]]:
+    """Leave out the patterns that a good permutation contains, printing how many.
+
+    Return those left, and the first bad permutation up to length n that contains
+    none of them, if any. A basis is found with those up to n, so then no basis of
+    the patterns left will do, and the search ends. The good permutations are given
+    a length at a time."""
+    patterns_left, avoider = patterns, None
+    count = count_left = len(_mesh_patterns(patterns))
+    for perms in good_perms:
+        count_before = count_left
+        patterns_left = patterns_in_none(patterns_left, perms)
+        count_left = len(_mesh_patterns(patterns_left))
+        if count_left < count_before:
+            avoider = first_avoider(patterns_left, _perms_up_to(n, B))
+            if avoider is not None:
+                break
+    print(
+        "Patterns left out, as longer good perms contain them: {} of {}".format(
+            count - count_left, count
+        )
     )
+    return patterns_left, avoider
 
 
 def _at_lived_lengths(
