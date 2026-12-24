@@ -223,8 +223,8 @@ def auto_bisc(
     length, true at the set's lengths, with prop a property or a
     PropertyBitmaps. At the other lengths a permutation is neither in the set
     nor out of it: the property is not asked there, their labels are not read,
-    and a basis need not keep out any of their permutations. When a basis
-    fails, the permutations it is found with, or learned from, grow to the
+    and a basis need not keep out any of their permutations. When the
+    permutations a basis is found with, or learned from, must grow, it is to the
     set's next length, since a length between adds nothing; when longer
     patterns are learned, they grow by one length, as for a set of every
     length. Each basis is checked up to L, which reaches the set's next length
