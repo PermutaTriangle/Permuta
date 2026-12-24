@@ -88,6 +88,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `auto_bisc` finds a stored set whose name holds underscores, such as
   `stack_sortable`. Before, it found none of the eight such sets of the thirteen
   stored.
+- `auto_bisc` chooses its basis with a direct search for a smallest one, no longer by
+  calling `run_clean_up` with one more pattern at a time, and is much faster where the
+  basis has many patterns. The basis is as small as before, but it can be another one
+  of that size: it has the shortest patterns, and of such bases the fewest shaded
+  boxes. The lines it prints about the search are new.
 
 ### Fixed
 - The core strategies read a class's minimal basis, so a redundant pattern in the
