@@ -6,6 +6,7 @@
 from itertools import chain
 from math import factorial
 
+from permuta.bisc.basis_search import containment
 from permuta.patterns.meshpatt import MeshPatt
 from permuta.patterns.perm import Perm
 
@@ -373,35 +374,6 @@ def mesh_contains_cl_patt_many_shadings_with_positions(perm, S, candidates_indic
     return False
 
 
-def perm_contains_cl_patt_many_shadings(perm, patt, Rs):
-
-    for candidate_indices in patt.occurrences_in(perm):
-        candidate = [perm[index] for index in candidate_indices]
-        hit_boxes = []
-        x = 0
-        for element in perm:
-            if element in candidate:
-                x += 1
-                continue
-            y = sum(1 for candidate_elt in candidate if candidate_elt < element)
-            hit_boxes.append((x, y))
-        shit_boxes = set(hit_boxes)
-        if any(shit_boxes.intersection(R) == set([]) for R in Rs):
-            return True
-    return False
-
-
-def perm_contains_cl_patts_many_shadings(perm, patts_w_shadings):
-    """
-    Returns True if any pattern from pats occurs in perm, otherwise returns False
-    """
-    for n in patts_w_shadings.keys():
-        for pat in patts_w_shadings[n].keys():
-            if perm_contains_cl_patt_many_shadings(perm, pat, patts_w_shadings[n][pat]):
-                return True
-    return False
-
-
 def show_me(SG, more=True):
     """
     To get info on the output do
@@ -478,9 +450,9 @@ def patterns_suffice_for_good(SG, L, A, stop_on_failure=False):
         print("Now checking permutations of length " + str(n))
 
         containing_perms_in_A = []
-        for a in A[n]:
+        for a, contains in containment(SG, A[n]):
 
-            if perm_contains_cl_patts_many_shadings(a, SG):
+            if contains:
                 if stop_on_failure:
                     print(
                         "!!!! The permutation " + str(a) + " contains the patterns !!!!"
@@ -511,9 +483,9 @@ def patterns_suffice_for_bad(SG, L, B, stop_on_failure=False):
         print("Now checking permutations of length " + str(n))
 
         avoiding_perms_in_B = []
-        for b in B[n]:
+        for b, contains in containment(SG, B[n]):
 
-            if not perm_contains_cl_patts_many_shadings(b, SG):
+            if not contains:
                 if stop_on_failure:
                     print(
                         "!!!! The permutation " + str(b) + " avoids the patterns !!!!"
