@@ -46,6 +46,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   key of another length, and for a `Perm` given whose values are not those of a
   permutation of its length, such as one written from 1.
 - `bisc` accepts any mapping of lengths to permutations, not only a `dict`.
+- `auto_bisc` chooses its basis with a direct search for a smallest one, no longer by
+  calling `run_clean_up` with one more pattern at a time, and is much faster where the
+  basis has many patterns. The basis is as small as before, but it can be another one
+  of that size: it has the shortest patterns, and of such bases the fewest shaded
+  boxes. The lines it prints about the search are new.
 
 ### Fixed
 - Supply the dependencies of PyPy's bundled cffi and HPy packages in tox.
