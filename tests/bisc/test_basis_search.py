@@ -409,7 +409,23 @@ def test_a_box_listed_twice_is_shaded_once():
     assert first_avoider(SG, [Perm((0,)), Perm((0, 1))]) == Perm((0, 1))
 
 
-@pytest.mark.parametrize("stop_on_failure", [False, True])
+@pytest.mark.parametrize(
+    "check, answer",
+    [
+        (patterns_suffice_for_bad, (False, [Perm((0, 1, 2))])),
+        (patterns_suffice_for_good, (True, [])),
+    ],
+)
+def test_a_box_given_as_a_list_is_shaded(check, answer):
+    """JSON gives boxes back as lists. With every box shaded, 01 occurs in the
+    permutation 01 alone, and so not in 012."""
+    every_box = [[x, y] for x in range(3) for y in range(3)]
+    SG = {2: {Perm((0, 1)): [every_box]}}
+    perms_by_length = {0: [], 1: [], 2: [], 3: [Perm((0, 1, 2))]}
+    assert run(check, SG, 3, perms_by_length) == answer
+
+
+@pytest.mark.parametrize("options", [{}, {"stop_on_failure": True}])
 @pytest.mark.parametrize(
     "check, kind, verb, SG, perms, failing",
     [
@@ -432,16 +448,16 @@ def test_a_box_listed_twice_is_shaded_once():
     ],
 )
 def test_a_sanity_check_names_the_permutations_that_fail(
-    check, kind, verb, SG, perms, failing, stop_on_failure
+    check, kind, verb, SG, perms, failing, options
 ):
     """All of those of the length, or the first when the check is to stop there."""
     perms_by_length = {0: [], 1: [], 2: [], 3: [], 4: perms}
     assert run(check, SG, 3, perms_by_length) == (True, [])
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
-        passes, named_perms = check(SG, 4, perms_by_length, stop_on_failure)
+        passes, named_perms = check(SG, 4, perms_by_length, **options)
     assert not passes
-    if stop_on_failure:
+    if options:
         assert named_perms == failing[:1]
         failure = f"The permutation {failing[0]} {verb}s the patterns"
     else:
@@ -452,6 +468,23 @@ def test_a_sanity_check_names_the_permutations_that_fail(
         *(f"Now checking permutations of length {length}" for length in range(5)),
         f"!!!! {failure} !!!!",
     ]
+
+
+@pytest.mark.parametrize(
+    "check, kind",
+    [(patterns_suffice_for_bad, "bad"), (patterns_suffice_for_good, "good")],
+)
+def test_a_sanity_check_fails_at_a_length_it_is_not_given(check, kind, capsys):
+    """Nothing is known of the length, so the patterns are not said to suffice."""
+    perms_by_length = {0: [], 1: [], 3: []}
+    assert check({}, 1, perms_by_length) == (True, [])
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"Sanity check passes for the {kind} perms"
+    )
+    assert check({}, 3, perms_by_length) == (False, [])
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"There are no {kind} perms of length 2 to check"
+    )
 
 
 def steps_of_auto_bisc(prop):

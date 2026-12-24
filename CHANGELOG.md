@@ -61,7 +61,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   at once, and what the first entries of a permutation show is kept for the next one
   that begins with them. So they are much faster, most of all with many patterns, and
   so is `auto_bisc`, which spent most of its time in them. What they return and print
-  is as before.
+  is as before. They now take boxes given as lists too, as JSON gives them.
 
 ### Fixed
 - Supply the dependencies of PyPy's bundled cffi and HPy packages in tox.

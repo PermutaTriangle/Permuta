@@ -212,18 +212,20 @@ class _PatternTree:
             tree.add(patt, shading, 1 << number)
         return tree
 
-    def add(self, patt: Perm, shading: Collection[Tuple[int, int]], bit: int) -> None:
+    def add(self, patt: Perm, shading: Collection[Sequence[int]], bit: int) -> None:
         """Add the mesh pattern of patt and shading, whose bit is given."""
         node = self
         for index, value in enumerate(patt):
             node.fewest_to_come = min(node.fewest_to_come, len(patt) - index)
             rank = bisect(sorted(patt[:index]), value)
             node = node.children.setdefault(rank, _PatternTree())
+        # A box can be a list, as JSON gives it, and a list never equals a tuple
+        shaded = set(map(tuple, shading))
         column_size = len(patt) + 1
         if not node.ending:
             node.not_shading = [0] * column_size**2
         for box in range(column_size**2):
-            if divmod(box, column_size) not in shading:
+            if divmod(box, column_size) not in shaded:
                 node.not_shading[box] |= bit
         node.ending |= bit
 
