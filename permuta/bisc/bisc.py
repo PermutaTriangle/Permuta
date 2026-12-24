@@ -22,7 +22,12 @@ from typing import (
     Union,
 )
 
-from permuta.bisc.basis_search import smallest_basis
+from permuta.bisc.basis_search import (
+    _mesh_patterns,
+    first_avoider,
+    patterns_in_none,
+    smallest_basis,
+)
 from permuta.bisc.bisc_subfunctions import (
     _lives,
     forb,
@@ -218,8 +223,8 @@ def auto_bisc(
     length, true at the set's lengths, with prop a property or a
     PropertyBitmaps. At the other lengths a permutation is neither in the set
     nor out of it: the property is not asked there, their labels are not read,
-    and a basis need not keep out any of their permutations. When a basis
-    fails, the permutations it is found with, or learned from, grow to the
+    and a basis need not keep out any of their permutations. When the
+    permutations a basis is found with, or learned from, must grow, it is to the
     set's next length, since a length between adds nothing; when longer
     patterns are learned, they grow by one length, as for a set of every
     length. Each basis is checked up to L, which reaches the set's next length
@@ -228,10 +233,13 @@ def auto_bisc(
     length. A lives_at that is not a function is a TypeError, and one with
     prop of another kind a ValueError.
 
-    The basis has as few of the patterns learned as can keep out the bad
-    permutations. Of such bases it has the shortest patterns, by the sum of
-    their lengths, and then the fewest shaded boxes. It is returned in the form
-    bisc returns its patterns.
+    The patterns learned that a good permutation of length up to L contains are
+    left out. When the others do not keep out every bad permutation up to L,
+    patterns are learned again, from longer permutations, or longer patterns when
+    all those learned do not keep them out either. Else the basis has as few of
+    them as can keep out the bad permutations. Of such bases it has the shortest
+    patterns, by the sum of their lengths, and then the fewest shaded boxes. It is
+    returned in the form bisc returns its patterns.
 
     Examples:
         >>> import contextlib
@@ -341,17 +349,13 @@ def auto_bisc(
         {} if lives_at is None else {"lives_at": lives_at}
     )
 
-    after_bad_basis = False
+    # The length that the learned patterns are checked up to, set for each round
+    checked_to = L
     while True:
         print("Learning patterns of length {} using perms of length {}".format(m, n))
         SG = bisc(property_bitmaps, m, n, **lives_at_keyword)
         show_me(SG, more=True)
 
-        # The patterns learned again after a bad basis are checked up to n, which
-        # the search for the next basis needs, and up to L only if that one is bad
-        # too: to check them all there takes much longer than to check a basis
-        checked_to = n if after_bad_basis else L
-        after_bad_basis = False
         suffice = SG != {} and _learned_patterns_suffice(SG, checked_to, B)
 
         if suffice:
@@ -359,12 +363,23 @@ def auto_bisc(
                 "These patterns seem to suffice, I will now try to find a small basis"
             )
 
-            while True:
+            # They are learned from the good permutations up to length n. A longer
+            # one may contain some of them, and a basis can have none of those, so
+            # they are left out. To look for all of them takes long at a crowded
+            # length, one with many good permutations. So a basis is chosen first, and
+            # only its patterns are looked for there. When none of them is found, it is
+            # also a smallest basis of the patterns that a look for all would leave
+            longer_perms = [A[length] for length in range(n + 1, L + 1)]
+            crowded = [perms for perms in longer_perms if len(perms) > _CROWDED]
+            patterns_left, avoider = _leave_out(
+                SG, [perms for perms in longer_perms if len(perms) <= _CROWDED], n, B
+            )
+
+            while avoider is None:
                 print("Looking for a smallest basis")
                 print("using perms of length {}".format(n))
                 basis, dict_numbs_to_patts = smallest_basis(
-                    SG,
-                    itertools.chain.from_iterable(B[length] for length in range(n + 1)),
+                    patterns_left, _perms_up_to(n, B)
                 )
                 show_me_basis(basis, dict_numbs_to_patts)
 
@@ -376,12 +391,16 @@ def auto_bisc(
 
                 if not val:
                     print("A bad basis was chosen.")
-                    if checked_to < L:
-                        # If the learned patterns do not suffice, no basis does
-                        suffice = _learned_patterns_suffice(SG, L, B)
-                        if not suffice:
-                            break
-                    n = _next_length(n, lives_at)
+                    # The next one is found with longer permutations. The patterns
+                    # left must keep them out, and the one that this basis let in
+                    next_n = _next_length(n, lives_at)
+                    avoider = first_avoider(
+                        patterns_left,
+                        itertools.chain(avoiding_perms, _perms_up_to(next_n, B)),
+                    )
+                    if avoider is not None:
+                        break
+                    n = next_n
                     print("Increasing perm length to {}".format(n))
                     if lives_at is not None and L < _next_length(n, lives_at):
                         # The next basis is checked at one of the set's
@@ -389,17 +408,18 @@ def auto_bisc(
                         # reaches it at the round's end, and as the patterns
                         # may not suffice there, they are learned again.
                         # Without lives_at L stays for the round, as before
-                        after_bad_basis = True
                         break
                     continue
 
-                val, containing_perms = patterns_suffice_for_good(
-                    sg, L, A, stop_on_failure=True
-                )
-                if not val:
-                    print("This is a bad basis. Need to learn from longer perms")
-                    n = _next_length(n, lives_at)
-                    break  # breaking out of the inner while-loop
+                if crowded:
+                    val, _ = patterns_suffice_for_good(sg, L, A, stop_on_failure=True)
+                    if not val:
+                        print("A bad basis was chosen.")
+                        patterns_left, avoider = _leave_out(
+                            patterns_left, crowded, n, B
+                        )
+                        crowded = []
+                        continue
 
                 print(
                     "!!! Found a basis with {} patts of length at most {}".format(
@@ -409,6 +429,19 @@ def auto_bisc(
                 print("!!! for the input using perms of length {}".format(n))
                 print("Basis: ", sg)
                 return sg
+
+            if avoider is not None:
+                print(
+                    "!!!! The permutation {} avoids the patterns left !!!!".format(
+                        avoider
+                    )
+                )
+                if checked_to < L:
+                    # If all the patterns learned do not suffice, longer ones must do
+                    suffice = _learned_patterns_suffice(SG, L, B)
+                if suffice:
+                    print("Need to learn from longer perms")
+                    n = _next_length(n, lives_at)
 
         if not suffice:
             print("Need to learn longer patterns")
@@ -445,6 +478,13 @@ def auto_bisc(
                     return None
                 property_bitmaps = _from_good_and_bad(*stored_set)
                 A, B = property_bitmaps.good, property_bitmaps.bad
+
+        # With lives_at, when patterns of the same length are learned again and the
+        # checks reach a new length, the patterns are checked up to n, which the
+        # search for the next basis needs, and up to L only if no basis of them
+        # holds there: to check them all takes much longer than to check a basis
+        check_waits = lives_at is not None and suffice and oldL < L
+        checked_to = n if check_waits else L
 
 
 def _bitmap_size(length: int) -> int:
@@ -921,6 +961,51 @@ def _label_missing_lengths(
             print("Adding perms of length {}".format(length))
             property_bitmaps.add_length(length)
     return True
+
+
+def _perms_up_to(
+    longest: int, perms_by_length: Mapping[int, Collection[Perm]]
+) -> Iterator[Perm]:
+    """The good or the bad permutations of each length up to longest."""
+    return itertools.chain.from_iterable(
+        perms_by_length[length] for length in range(longest + 1)
+    )
+
+
+# A length with more good permutations than this is crowded: auto_bisc looks there
+# for the patterns of a basis first, and for all of them only when it finds one. No
+# length up to 7 has more
+_CROWDED = factorial(7)
+
+
+def _leave_out(
+    patterns: _Patterns,
+    good_perms: Iterable[Iterable[Perm]],
+    n: int,
+    B: Mapping[int, Collection[Perm]],
+) -> Tuple[_Patterns, Optional[Perm]]:
+    """Leave out the patterns that a good permutation contains, printing how many.
+
+    Return those left, and the first bad permutation up to length n that contains
+    none of them, if any. A basis is found with those up to n, so then no basis of
+    the patterns left will do, and the search ends. The good permutations are given
+    a length at a time."""
+    patterns_left, avoider = patterns, None
+    count = count_left = len(_mesh_patterns(patterns))
+    for perms in good_perms:
+        count_before = count_left
+        patterns_left = patterns_in_none(patterns_left, perms)
+        count_left = len(_mesh_patterns(patterns_left))
+        if count_left < count_before:
+            avoider = first_avoider(patterns_left, _perms_up_to(n, B))
+            if avoider is not None:
+                break
+    print(
+        "Patterns left out, as longer good perms contain them: {} of {}".format(
+            count - count_left, count
+        )
+    )
+    return patterns_left, avoider
 
 
 def _at_lived_lengths(

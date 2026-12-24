@@ -51,6 +51,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   basis has many patterns. The basis is as small as before, but it can be another one
   of that size: it has the shortest patterns, and of such bases the fewest shaded
   boxes. The lines it prints about the search are new.
+- `auto_bisc` leaves out the patterns that a longer permutation of the set contains,
+  as far as its checks reach. Such a pattern made the basis a bad one, and `auto_bisc`
+  learned again. Now it chooses its basis among the others, and learns again when they
+  do not keep out every permutation outside the set. So it can end sooner, though with
+  more patterns in the basis than if it had learned again. It prints how many it leaves
+  out.
 
 ### Fixed
 - Supply the dependencies of PyPy's bundled cffi and HPy packages in tox.
