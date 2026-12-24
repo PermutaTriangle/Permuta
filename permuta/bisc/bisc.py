@@ -385,16 +385,6 @@ def auto_bisc(
 
                 sg: _Patterns = to_sg_format(basis, dict_numbs_to_patts)
 
-                if crowded:
-                    val, _ = patterns_suffice_for_good(sg, L, A, stop_on_failure=True)
-                    if not val:
-                        print("A bad basis was chosen.")
-                        patterns_left, avoider = _leave_out(
-                            patterns_left, crowded, n, B
-                        )
-                        crowded = []
-                        continue
-
                 val, avoiding_perms = patterns_suffice_for_bad(
                     sg, L, B, stop_on_failure=True
                 )
@@ -420,6 +410,16 @@ def auto_bisc(
                         # Without lives_at L stays for the round, as before
                         break
                     continue
+
+                if crowded:
+                    val, _ = patterns_suffice_for_good(sg, L, A, stop_on_failure=True)
+                    if not val:
+                        print("A bad basis was chosen.")
+                        patterns_left, avoider = _leave_out(
+                            patterns_left, crowded, n, B
+                        )
+                        crowded = []
+                        continue
 
                 print(
                     "!!! Found a basis with {} patts of length at most {}".format(
