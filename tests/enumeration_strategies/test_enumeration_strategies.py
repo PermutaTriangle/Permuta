@@ -8,6 +8,7 @@ from permuta.enumeration_strategies.finitely_many_simples import (
     FinitelyManySimplesStrategy,
 )
 from permuta.enumeration_strategies.insertion_encodable import InsertionEncodingStrategy
+from permuta.enumeration_strategies.polynomial import PolynomialStrategy
 from permuta.perm_sets.basis import Basis
 
 ru = Perm((1, 2, 0, 3))
@@ -78,5 +79,6 @@ def test_find_strategies_for_av_1():
     strategies = find_strategies([Perm((0,))])
     assert [type(s) for s in strategies] == [
         InsertionEncodingStrategy,
+        PolynomialStrategy,
         FinitelyManySimplesStrategy,
     ]
