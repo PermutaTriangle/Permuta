@@ -232,6 +232,18 @@ given class.
 
 The output is the name of a paper, followed by the statement in the paper where the enumeration strategy is discussed or stated.
 
+The same can be done from the command line, with the ``strategies`` command of
+``permtools``. The option ``--fast`` leaves out the strategies that can take long to
+check.
+
+.. code-block:: console
+
+    $ permtools strategies 132_4321
+    Enumeration strategies for the class Av(021,3210):
+    - The insertion encoding of permutations: Corollary 10
+    - On the effective and automatic enumeration of polynomial permutation classes: Theorem 1.3
+    - The class contains only finitely many simple permutations
+
 Permutation statistics
 ######################
 
