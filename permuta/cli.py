@@ -5,6 +5,7 @@ import types
 from typing import Any, Optional
 
 from permuta import Av, Basis
+from permuta.enumeration_strategies import find_strategies
 from permuta.permutils import InsertionEncodablePerms, PolyPerms, lex_min
 
 
@@ -61,6 +62,28 @@ def has_finitely_many_simples(args: argparse.Namespace) -> None:
         print(f"The class {perm_class} has infinitely many simples")
 
 
+def show_enumeration_strategies(args: argparse.Namespace) -> None:
+    """Print a reference for each enumeration strategy that applies to a perm class.
+
+    With `--fast`, the strategies that can take long to check are left out.
+
+    Examples:
+        >>> args = get_parser().parse_args(["strategies", "4312_2134"])
+        >>> show_enumeration_strategies(args)
+        Enumeration strategies for the class Av(1023,3201):
+        - The insertion encoding of permutations: Corollary 10
+    """
+    basis = Basis.from_string(args.basis)
+    perm_class = Av(basis)
+    strategies = find_strategies(basis, not args.fast)
+    if strategies:
+        print(f"Enumeration strategies for the class {perm_class}:")
+        for strategy in strategies:
+            print(f"- {strategy.reference()}")
+    else:
+        print(f"No enumeration strategy found for the class {perm_class}")
+
+
 def get_parser() -> argparse.ArgumentParser:
     """Construct and return parser."""
     basis_str: str = (
@@ -114,6 +137,20 @@ def get_parser() -> argparse.ArgumentParser:
     )
     simple_parser.set_defaults(func=has_finitely_many_simples)
     simple_parser.add_argument("basis", help=basis_str)
+
+    # The strategies command
+    strategies_parser: argparse.ArgumentParser = subparsers.add_parser(
+        "strategies",
+        description="A tool to list the enumeration strategies that apply to a "
+        "permutation class.",
+    )
+    strategies_parser.set_defaults(func=show_enumeration_strategies)
+    strategies_parser.add_argument("basis", help=basis_str)
+    strategies_parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="leave out the strategies that can take long to check",
+    )
 
     return parser
 

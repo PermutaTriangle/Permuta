@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ## Unreleased
 
 ### Added
+- `permtools strategies`, a command that lists the enumeration strategies that
+  apply to a class. With `--fast` it leaves out those that can take long to check.
+- `PolynomialStrategy`, the enumeration strategy for the classes with polynomial
+  enumeration. `find_strategies` tries it too.
 - `PropertyBitmaps` in `permuta.bisc`: a property's values on the permutations,
   made from a property, given as bitmaps, or both. Each length is kept as a bitmap
   (lexicographic order) or, when fewer than one permutation in 64 is good, as the
