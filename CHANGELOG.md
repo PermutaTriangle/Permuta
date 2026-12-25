@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Changed
 - Minimum Python version is now 3.11; CPython and PyPy 3.10 are no longer supported.
+- `PinWords.pinword_occurrences` and `PinWords.pinword_contains` no longer let a
+  factor begin at a direction right after the factor before it. Such occurrences
+  were wrong: `1U`, the permutation 21, was said to contain `11`, the permutation 12.
 - Python 3.15 is primary for linting, packaging, and cross-platform tests, with
   CPython 3.11 through 3.14 compatibility coverage.
 - Modernized GitHub Actions, dependency caching, and Black configuration.
