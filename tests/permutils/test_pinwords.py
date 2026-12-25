@@ -1990,15 +1990,29 @@ def test_pinword_occurences():
     assert list(PinWords.pinword_occurrences("121U", "12")) == [(0, 1)]
     assert list(PinWords.pinword_occurrences("1423", "2")) == [(2,)]
     assert list(PinWords.pinword_occurrences("41DR1", "4")) == [(0,), (2,), (3,)]
-    assert list(PinWords.pinword_occurrences("211R3", "11")) == [(1, 2), (1, 3), (2, 3)]
+    assert list(PinWords.pinword_occurrences("211R3", "11")) == [(1, 2), (1, 3)]
     assert list(PinWords.pinword_occurrences("4334D", "4D")) == [(3,)]
     assert list(PinWords.pinword_occurrences("13RU2", "1")) == [(0,), (3,)]
     assert list(PinWords.pinword_occurrences("34321", "21")) == [(3, 4)]
     assert list(PinWords.pinword_occurrences("4DL44L", "3")) == [(2,), (5,)]
     assert list(PinWords.pinword_occurrences("1L1RUR", "1L1U")) == [(0, 3)]
     assert list(PinWords.pinword_occurrences("1R31L2", "1")) == [(0,), (1,), (3,)]
-    assert list(PinWords.pinword_occurrences("1U13RU", "41")) == [(4, 5)]
+    assert list(PinWords.pinword_occurrences("1U13RU", "41")) == []
     assert list(PinWords.pinword_occurrences("2232D2", "2")) == [(0,), (1,), (3,), (5,)]
+
+
+def test_pinword_occurrences_right_after_a_factor():
+    # A factor that begins at a direction leaves out the letter before it
+    assert list(PinWords.pinword_occurrences("1U", "11")) == []
+    assert list(PinWords.pinword_occurrences("1UR", "11")) == [(0, 2)]
+    assert list(PinWords.pinword_occurrences("1URU", "11")) == [(0, 2), (0, 3), (1, 3)]
+    assert list(PinWords.pinword_occurrences("1UR", "11R")) == []
+    assert list(PinWords.pinword_occurrences("1UR", "1U1")) == []
+    assert list(PinWords.pinword_occurrences("11R", "111")) == []
+    # A factor that begins at a numeral can follow at once
+    assert list(PinWords.pinword_occurrences("1U1", "11")) == [(0, 2), (1, 2)]
+    assert list(PinWords.pinword_occurrences("1U1R", "1U1R")) == [(0, 2)]
+    assert list(PinWords.pinword_occurrences("111", "111")) == [(0, 1, 2)]
 
 
 def test_pinword_contains():
@@ -2058,6 +2072,22 @@ def test_pinword_contains():
     assert PinWords.pinword_contains("42DRD2", "341") is False
     assert PinWords.pinword_contains("2L41DR", "2") is True
     assert PinWords.pinword_contains("32D4U3", "3D") is False
+
+
+def test_pinword_contains_against_perm_contains():
+    patts = [
+        (patt, patt_words)
+        for length in range(1, 4)
+        for patt, patt_words in PinWords.perm_to_pinword_mapping(length).items()
+    ]
+    for length in range(1, 4):
+        for word, perm in PinWords.pinword_to_perm_mapping(length).items():
+            for patt, patt_words in patts:
+                contained = any(
+                    PinWords.pinword_contains(word, patt_word)
+                    for patt_word in patt_words
+                )
+                assert contained is perm.contains(patt)
 
 
 def test_make_nfa_for_pinword():

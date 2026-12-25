@@ -231,9 +231,21 @@ class PinWords:
 
     @classmethod
     def pinword_occurrences(cls, word: str, u_word: str) -> Iterator[Tuple[int, ...]]:
-        """
-        Yields all occurrences (starting indices of pinword u in pinword w
-        (Theorem 3.13)
+        """Yields all occurrences of u_word in word, both of them pin words.
+
+        An occurrence is given by the indices at which the factors of u_word begin in
+        word. A direction puts its point in a quadrant with respect to all the points
+        before it but the last, so a factor that begins at a direction of word never
+        begins right after the factor before it (Definition 3.6 and Theorem 3.13 of
+        Bassino, Bouvel, Pierrot and Rossin, 2015).
+
+        Examples:
+            >>> PinWords.factor_pinword("14L2UR")
+            ['1', '4L', '2UR']
+            >>> list(PinWords.pinword_occurrences("2RU4LULURD4L", "14L2UR"))
+            [(1, 3, 6), (2, 3, 6)]
+            >>> list(PinWords.pinword_occurrences("1UR", "11"))
+            [(0, 2)]
         """
 
         def rec(
@@ -248,6 +260,9 @@ class PinWords:
                 return
             else:
                 for occ in cls.pinword_occurrences_sp(word, u_word[j], i):
+                    # A direction cannot begin a factor right after another factor.
+                    if occ == i and word[occ] in DIRS:
+                        continue
                     res.append(occ)
                     yield from rec(word, u_word, occ + len(u_word[j]), j + 1, res)
                     res.pop()
@@ -255,8 +270,18 @@ class PinWords:
         return rec(word, cls.factor_pinword(u_word), 0, 0, [])
 
     @classmethod
-    def pinword_contains(cls, word: str, u_word: str):
-        """Returns True if piwnord u is in pinword w."""
+    def pinword_contains(cls, word: str, u_word: str) -> bool:
+        """Returns True if u_word is in word, both of them pin words.
+
+        The permutation of word contains a pattern exactly when word contains one of
+        the pattern's pin words (Lemma 3.8).
+
+        Examples:
+            >>> PinWords.pinword_contains("1UR", "11")
+            True
+            >>> PinWords.pinword_contains("1U", "11")
+            False
+        """
         return next(cls.pinword_occurrences(word, u_word), False) is not False
 
     @classmethod

@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   empty permutation in every class, though it contains the empty pattern, shaded
   or not.
 - Minimum Python version is now 3.11; CPython and PyPy 3.10 are no longer supported.
+- `PinWords.pinword_occurrences` and `PinWords.pinword_contains` no longer let a
+  factor begin at a direction right after the factor before it. Such occurrences
+  were wrong: `1U`, the permutation 21, was said to contain `11`, the permutation 12.
 - Python 3.15 is primary for linting, packaging, and cross-platform tests, with
   CPython 3.11 through 3.14 compatibility coverage.
 - `Av.is_subclass` gives the right answer when the other class has a basis of
